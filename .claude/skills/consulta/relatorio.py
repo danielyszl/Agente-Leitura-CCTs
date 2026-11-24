@@ -106,8 +106,10 @@ def carregar(caminho: Path):
     indice = f._carregar_indice()
     hoje = date.fromisoformat(dados.get("data") or date.today().isoformat())
     arquivos_por_id, pdfs_por_id = {}, {}
+    # consulta das atrasadas: só as lojas da pasta ATRASADOS, mesmo que a CCT também valha para outras
+    so_atrasadas = bool(dados.get("atrasadas"))
     for caminho, a in indice["arquivos"].items():
-        if a["id"]:
+        if a["id"] and (not so_atrasadas or f._em_atrasados(caminho)):
             arquivos_por_id.setdefault(a["id"], []).append(a["arquivo"])
             # link para abrir o PDF (só funciona para quem tem acesso à mesma pasta)
             pdfs_por_id.setdefault(a["id"], []).append((a["arquivo"], Path(caminho).as_uri()))

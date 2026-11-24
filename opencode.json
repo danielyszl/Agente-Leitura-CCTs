@@ -1,0 +1,20 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "agent": {
+    "leitor-ccts": {
+      "description": "Lê uma CCT do projeto (só as cláusulas ou páginas necessárias) com a ferramenta ferramentas.py e responde as informações pedidas sobre ela, citando a cláusula de origem. Use para extrair a informação de cada CCT encontrada pelo buscar.",
+      "mode": "subagent",
+      "prompt": "{file:./.claude/agents/leitor-ccts.md}",
+      "permission": {
+        "edit": "deny",
+        "bash": { "*": "deny", "python ferramentas.py *": "allow" }
+      }
+    }
+  },
+  "command": {
+    "consulta": {
+      "description": "Consulta as CCTs (ex.: atrasadas, todas, ou uma pergunta livre) e gera saida/consulta.html",
+      "template": "Carregue a skill `consulta` (ferramenta skill) e siga todas as instruções dela, do passo 1 ao fim.\n\nPedido do usuário: $ARGUMENTS\n\nNa skill, o pedido aparece como um marcador de argumentos: use o pedido acima no lugar dele. Para ler cada CCT, use o subagente `leitor-ccts`."
+    }
+  }
+}

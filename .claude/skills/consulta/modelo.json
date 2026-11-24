@@ -106,7 +106,7 @@
     },
     "Salário mínimo ou piso regional": {
      "st": "nao",
-     "curta": "pisos próprios, sem vínculo",
+     "curta": "Sem vínculo (pisos próprios)",
      "pontos": [
       "Os pisos são valores próprios da CCT; não há regra ligando piso ou reajuste ao salário mínimo nacional ou ao piso regional",
       "O salário mínimo nacional aparece só como teto do quinquênio"
@@ -253,7 +253,7 @@
     },
     "Salário mínimo ou piso regional": {
      "st": "nao",
-     "curta": "pisos próprios, sem vínculo",
+     "curta": "Sem vínculo (pisos próprios)",
      "pontos": []
     },
     "Jovem aprendiz": {

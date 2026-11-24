@@ -16,8 +16,12 @@ Comandos (rodar na pasta do projeto):
           --todos              exige todos os termos na mesma CCT
           --nome "SANTA ROSA"  só arquivos com esse pedaço no nome (loja, cidade, SINDxxxx)
           --situacao           vigente | vencida | futura | sem_vigencia
+          --atrasadas          só arquivos da pasta ATRASADOS do Robô Mediador (lojas cuja
+                               data-base já passou na planilha de acompanhamento)
           --novas              só as CCTs ainda não analisadas (consulta diária), as mais
                                recentes primeiro, até o LimiteDiario do config.ini
+          --varejo             só CCTs do comércio varejista ou do comércio em geral (pela
+                               abrangência e pelo sindicato patronal); as outras saem numa lista à parte
         Sem --termo, só lista as CCTs que passam nos filtros.
 
     python ferramentas.py marcar
@@ -52,6 +56,9 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 PASTA_TEXTOS = os.path.join(AQUI, "saida", "textos")
 INDICE = os.path.join(AQUI, "saida", "indice.json")
 ANALISADAS = os.path.join(AQUI, "saida", "analisadas.json")  # CCTs que já saíram num relatório diário
+# o Robô Mediador move para Downloads\ATRASADOS as CCTs das lojas cuja data-base já passou
+# (coluna H da planilha de acompanhamento): a loja está atrasada, a CCT pode estar vigente
+PASTA_ATRASADOS = "ATRASADOS"
 LIMITE_DIARIO = 10  # se o config.ini não tiver LimiteDiario
 # configuração fora do projeto (não vai para o git), no mesmo arquivo do e-mail, como nos robôs
 CONFIG_INI = os.path.join(os.path.expanduser("~"), ".AgenteLeituraCCTs", "config.ini")
@@ -75,6 +82,12 @@ RE_REGISTRO = re.compile(r"REGISTRO NO MTE:\s*([A-Z]{2}\d{6}/\d{4})")
 RE_PARTE = re.compile(r"([^;]+?),\s*CNPJ\s*n\.?\s*([\d.\s/-]+?),\s*neste\s+ato", re.S)
 # A ordem das partes muda de CCT para CCT; o lado dos empregados é reconhecido pelo nome
 RE_LABORAL = re.compile(r"\b(empregad\w*|empreg|trabalhador\w*|trab|comerciari\w*)\b")
+# "abrangerá a(s) categoria(s) Empregados no Comércio Varejista, com abrangência territorial em ..."
+RE_ABRANGENCIA = re.compile(r"abranger[áa] a\(s\) categoria\(s\)\s*(.+?)\s*,?\s*(?:com\s+)?abrang[êe]ncia\s+territorial",
+                            re.S | re.I)
+# o Robô Mediador às vezes baixa para a loja a CCT de outra categoria do mesmo sindicato de empregados
+OUTRAS_CATEGORIAS = [("agricol", "produtos agrícolas"), ("agentes autonomos", "agentes autônomos"),
+                     ("despachante", "despachantes"), ("pessoas fisicas e juridicas", "prestação de serviços")]
 
 
 # ------------------------------------------------------------------ utilidades
@@ -130,6 +143,11 @@ def _config() -> configparser.ConfigParser:
     return config
 
 
+def _em_atrasados(caminho: str) -> bool:
+    """O arquivo está numa pasta ATRASADOS (ou numa subpasta dela) do Robô Mediador."""
+    return PASTA_ATRASADOS in os.path.normpath(caminho).upper().split(os.sep)[:-1]
+
+
 def _pasta_ccts() -> str:
     """Pasta dos PDFs: PastaCCTs na seção [Pastas] do config.ini. Vazia se não estiver preenchida."""
     return _config().get("Pastas", "PastaCCTs", fallback="").strip().strip('"')
@@ -176,6 +194,26 @@ def _sindicatos(cct_id: str) -> dict:
     if lados["laboral"] and lados["patronal"]:
         return lados
     return {"partes": partes} if partes else {}
+
+
+def _categoria(cct_id: str) -> tuple[bool, str]:
+    """(é do comércio varejista?, categoria como está na abrangência). Comércio em geral conta como varejo.
+    Sem a cláusula de abrangência no texto, também conta como varejo: o leitor confere."""
+    with open(_caminho_texto(cct_id), encoding="utf-8") as f:
+        topo = f.read(12000)
+    m = RE_ABRANGENCIA.search(topo)
+    texto = " ".join(m.group(1).split())[:120] if m else ""
+    abrangencia = _normal(texto)
+    sindicatos = _sindicatos(cct_id)
+    patronal = " ".join(_normal(n) for n, _ in sindicatos.get("patronal", sindicatos.get("partes", [])))
+    for chave, nome in OUTRAS_CATEGORIAS:
+        if chave in abrangencia:
+            return False, nome
+    if "varejist" in abrangencia:
+        return True, texto
+    if "atacadist" in abrangencia or ("atacadist" in patronal and not re.search(r"varejist|lojist", patronal)):
+        return False, "comércio atacadista"
+    return True, texto or "abrangência não encontrada"
 
 
 def _carregar_analisadas() -> dict:
@@ -328,14 +366,21 @@ def buscar(args) -> int:
 
     filtro_nome = _normal(args.nome) if args.nome else ""
     grupos = {}  # id da CCT -> arquivos (lojas) que usam essa CCT
-    for item in indice["arquivos"].values():
-        if item["id"] and filtro_nome in _normal(item["arquivo"]):
-            grupos.setdefault(item["id"], []).append(item["arquivo"])
+    for caminho, item in indice["arquivos"].items():
+        if not item["id"] or filtro_nome not in _normal(item["arquivo"]):
+            continue
+        if args.atrasadas and not _em_atrasados(caminho):
+            continue
+        grupos.setdefault(item["id"], []).append(item["arquivo"])
     if args.situacao:
         grupos = {i: a for i, a in grupos.items() if _situacao(indice["ccts"][i]) == args.situacao}
     if args.novas:
         analisadas = _carregar_analisadas()
         grupos = {i: a for i, a in grupos.items() if i not in analisadas}
+    categorias = {i: _categoria(i) for i in grupos}
+    fora_do_varejo = []  # CCTs de outra categoria: não entram na leitura, só na lista à parte
+    if args.varejo:
+        fora_do_varejo = [(i, grupos.pop(i), categorias[i][1]) for i in list(grupos) if not categorias[i][0]]
 
     # "auxílio-creche" vira o padrão "auxilio\s+creche": acha "AUXÍLIO CRECHE", "auxilio-creche",
     # "Auxílio\ncreche"... Sem \b no final, "creche" também acha "creches".
@@ -375,6 +420,12 @@ def buscar(args) -> int:
               f"{f'; ficam {resto} para os próximos dias' if resto else ''}.")
     else:
         achados.sort(key=lambda a: min(a[1]))
+    if fora_do_varejo:
+        print(f"Fora do varejo (não entram na leitura): {len(fora_do_varejo)} CCT(s) de outra categoria")
+        for cct_id, arquivos, categoria in sorted(fora_do_varejo, key=lambda f: min(f[1])):
+            print(f"  [{cct_id}] {categoria} | registro MTE {_registro(cct_id) or '?'} | "
+                  f"arquivos ({len(arquivos)}): {'; '.join(sorted(arquivos))}")
+        print()
     total_arquivos = sum(len(a[1]) for a in achados)
     print(f"{len(achados)} CCT(s) encontrada(s), usadas por {total_arquivos} arquivo(s) "
           f"(de {len(grupos)} CCTs que passaram nos filtros)")
@@ -383,6 +434,7 @@ def buscar(args) -> int:
         print(f"\n[{cct_id}] {_situacao(cct).upper()} | registro MTE {_registro(cct_id) or '?'} | vigência "
               f"{_br(cct['vigencia_inicio'])} a {_br(cct['vigencia_fim'])} | {cct['paginas']} págs | {cct['tipo']}")
         print(f"  arquivos ({len(arquivos)}): {'; '.join(sorted(arquivos))}")
+        print(f"  categoria: {categorias[cct_id][1]}{'' if categorias[cct_id][0] else ' (outra categoria)'}")
         if paginas_com_termo:
             print(f"  termos nas páginas: {', '.join(map(str, paginas_com_termo))}")
         for n, trecho in trechos:
@@ -493,6 +545,10 @@ def main() -> int:
     b.add_argument("--todos", action="store_true", help="exige todos os termos na mesma CCT")
     b.add_argument("--nome", help="pedaço do nome do arquivo (loja, cidade, SINDxxxx)")
     b.add_argument("--situacao", choices=["vigente", "vencida", "futura", "sem_vigencia"])
+    b.add_argument("--atrasadas", action="store_true",
+                   help="só arquivos da pasta ATRASADOS do Robô Mediador (lojas com a data-base já passada)")
+    b.add_argument("--varejo", action="store_true",
+                   help="só CCTs do comércio varejista ou do comércio em geral; as outras saem numa lista à parte")
     b.add_argument("--trechos", type=int, default=3, help="trechos mostrados por CCT (padrão 3)")
     b.add_argument("--limite", type=int, default=30, help="máximo de CCTs mostradas (padrão 30)")
     b.add_argument("--novas", action="store_true", help="só CCTs ainda não analisadas, até o LimiteDiario do config.ini")
