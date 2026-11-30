@@ -1,3 +1,5 @@
 
 saida/*
 !saida/.gitkeep
+
+**/__pycache__/

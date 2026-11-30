@@ -1,9 +1,9 @@
 """
 Envia o relatório da consulta (saida/consulta.html) por e-mail, com o mesmo envio dos robôs Mediador e ComuniQ.
 
-    python .claude/skills/consulta/enviar_email.py              envia
-    python .claude/skills/consulta/enviar_email.py --previa     só grava saida/email_previa.html, sem enviar
-    python .claude/skills/consulta/enviar_email.py --sem-novas  consulta diária sem CCT nova: aviso curto, sem anexo
+    python .agents/skills/consulta/enviar_email.py              envia
+    python .agents/skills/consulta/enviar_email.py --previa     só grava saida/email_previa.html, sem enviar
+    python .agents/skills/consulta/enviar_email.py --sem-novas  consulta diária sem CCT nova: aviso curto, sem anexo
                                                                 (confirma que o agente rodou)
 
 Não usa IA. O corpo é curto e aponta para o anexo: o relatório completo é o consulta.html.

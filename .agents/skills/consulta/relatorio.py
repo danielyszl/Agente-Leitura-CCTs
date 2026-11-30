@@ -1,14 +1,17 @@
 """
 Monta o relatório da consulta (saida/consulta.html) a partir das respostas em saida/resultado.json.
 
-    python .claude/skills/consulta/relatorio.py
-    python .claude/skills/consulta/relatorio.py saida/resultado.json saida/outro.html
+    python .agents/skills/consulta/relatorio.py
+    python .agents/skills/consulta/relatorio.py saida/resultado.json saida/outro.html
 
 Não usa IA: só organiza o que o agente já leu. O formato do JSON está em modelo.json (mesma pasta).
 Documento (registro no MTE), vigência, sindicatos, arquivos e lojas vêm do ferramentas.py,
 por isso o relatório nunca mostra o código interno (id) das CCTs.
-Ordem (pedido do setor de Cargos e Salários): resultado por CCT primeiro, em fichas com todos os pisos;
-pontos de atenção e explicações no fim. Sem gráficos: a ficha já mostra os números (pedido de 19/11/2026).
+Ordem (pedido do setor de Cargos e Salários): o foco da consulta no topo (pedido de 26/11/2026), depois o
+resultado por CCT, em fichas com todos os pisos; aditivos, pontos de atenção e explicações no fim.
+Sem gráficos: a ficha já mostra os números (pedido de 19/11/2026).
+As CCTs complementares aparecem como aditivos da CCT principal das mesmas lojas (pedido de 26/11/2026).
+Quem lê é o setor de Cargos e Salários: não explicar termos da área, como aditivo ou data-base (pedido de 26/11/2026).
 Visual: tema claro com a identidade do Robô Mediador (verde, cantos retos, rótulos em maiúsculas).
 """
 import json
@@ -25,12 +28,12 @@ sys.dont_write_bytecode = True  # não cria a pasta __pycache__ no projeto
 import ferramentas as f  # noqa: E402  (índice, textos, registro no MTE e sindicatos)
 
 ROTULO = {"sim": "Encontrado", "parcial": "Parcial", "nao": "Não consta"}
-SIGNIFICADO = {"sim": "a CCT traz a informação completa.",
-               "parcial": "a CCT traz só uma parte (falta um valor, um percentual ou um dos anos).",
-               "nao": "a CCT não trata do assunto."}
-NIVEL = {"alto": ("Alto", "resolva antes de usar o dado"),
-         "medio": ("Médio", "confira no PDF antes de usar"),
-         "baixo": ("Baixo", "só para saber; não muda o resultado")}
+SIGNIFICADO = {"sim": "informação completa",
+               "parcial": "informação incompleta",
+               "nao": "a CCT não dispõe sobre o assunto"}
+NIVEL = {"alto": ("Alto", "requer solução antes do uso da informação"),
+         "medio": ("Médio", "requer conferência no PDF antes do uso"),
+         "baixo": ("Baixo", "informativo, sem impacto no resultado")}
 # Cores validadas para daltonismo sobre fundo branco (script validate_palette da skill de gráficos).
 # A ordem importa: cores parecidas nunca ficam lado a lado.
 COR = {"sim": "#2E9B45", "parcial": "#E0A100", "nao": "#7D8A80", "outra": "#7D8A80",
@@ -158,13 +161,19 @@ def carregar(caminho: Path):
     return dados, indice, hoje
 
 
+def nome_grupo(dados) -> str:
+    """Como chamar as CCTs do filtro ("atrasadas", "vigentes"...). Sem filtro, "analisadas" ("CCTs todas" não é frase)."""
+    grupo = dados.get("grupo") or "analisadas"
+    return "analisadas" if grupo == "todas" else grupo
+
+
 def vencimento(c) -> str:
     if c["_situacao"] == "sem_vigencia":
-        return "sem vigência no texto"
+        return "vigência não informada no texto"
     if c["_situacao"] == "futura":
-        return f"começa {br(c['_ini'])}"
+        return f"início em {br(c['_ini'])}"
     if c["_atraso"] > 0:
-        return f"venceu {br(c['_fim'])} · {c['_atraso']} dias"
+        return f"vencida em {br(c['_fim'])} · há {c['_atraso']} dias"
     return f"vigente até {br(c['_fim'])}"
 
 
@@ -182,7 +191,7 @@ def sindicatos(c) -> str:
                 f'<div><dt>Sindicato patronal</dt><dd>{lista(s["patronal"])}</dd></div>')
     if s.get("partes"):
         return f'<div class="dois"><dt>Sindicatos</dt><dd>{lista(s["partes"])}</dd></div>'
-    return '<div class="dois"><dt>Sindicatos</dt><dd>não identificados no cabeçalho · veja o PDF</dd></div>'
+    return '<div class="dois"><dt>Sindicatos</dt><dd>não identificados no cabeçalho · consultar o PDF</dd></div>'
 
 
 def bloco_pisos(c, inf, r) -> str:
@@ -214,6 +223,19 @@ def bloco_info(inf, r) -> str:
     return f'<div class="f-info {r["st"]}"><p class="f-rot">{icone(r["st"])}{esc(inf)}</p>{valor}</div>'
 
 
+def tabela_proporcional(r) -> str:
+    """Reajuste proporcional por mês de admissão (admitidos depois da data-base), quando a CCT traz a tabela."""
+    linhas = (r.get("dados") or {}).get("proporcional") or []
+    if not linhas:
+        return ""
+    corpo = "".join(f'<tr><td>{esc(l["admissao"])}</td><td class="num">'
+                    + (f'{l["percentual"]:.2f}%'.replace(".", ",") if l.get("percentual") is not None else "—")
+                    + '</td></tr>' for l in linhas)  # duas casas, como nas tabelas das CCTs (5,00%)
+    return (f'<details class="trecho"><summary>Ver reajuste proporcional por mês de admissão ({len(linhas)} meses)'
+            f'</summary><table class="pisos prop"><thead><tr><th>Admissão</th><th>Reajuste</th></tr></thead>'
+            f'<tbody>{corpo}</tbody></table></details>')
+
+
 def detalhe_fontes(c, infos) -> str:
     """O que fica dentro de "Ver detalhes e fontes": arquivos e, para cada informação, itens, cláusula e trecho."""
     arquivos = "".join(f'<li><a href="{esc(uri)}" target="_blank" rel="noopener" title="Abrir este PDF">{esc(nome)}'
@@ -228,14 +250,15 @@ def detalhe_fontes(c, infos) -> str:
         trecho = (f'<details class="trecho"><summary>Ver trecho da CCT</summary><blockquote>“{esc(r["trecho"])}”'
                   f'</blockquote></details>' if r.get("trecho") else "")
         corpo.append(f'<div class="info" style="--c:{COR_INFO[inf]}"><div class="rot">{esc(inf)}<span class="st">'
-                     f'{icone(r["st"])}{ROTULO[r["st"]]}</span></div><div><ul>{pontos}</ul>{fonte}{trecho}</div></div>')
+                     f'{icone(r["st"])}{ROTULO[r["st"]]}</span></div><div><ul>{pontos}</ul>'
+                     f'{tabela_proporcional(r)}{fonte}{trecho}</div></div>')
     if c.get("obs"):
         corpo.append('<div class="obs"><b>Outras observações</b><ul>'
                      + "".join(f"<li>{esc(o)}</li>" for o in c["obs"]) + "</ul></div>")
     return "".join(corpo)
 
 
-def ficha(c, infos, meus) -> str:
+def ficha(c, infos, meus, aditivos) -> str:
     com_pisos = next((i for i in infos if "pisos" in c["infos"][i]), None)
     blocos = "".join(bloco_info(i, c["infos"][i]) for i in infos if i != com_pisos)
     pisos = bloco_pisos(c, com_pisos, c["infos"][com_pisos]) if com_pisos else ""
@@ -245,6 +268,10 @@ def ficha(c, infos, meus) -> str:
                         f'data-de="{c["_ancora"]}" data-nome="{esc(c["nome"])}">{esc(a["titulo"])}</a></li>'
                         for a in meus)
         alertas = f'<div class="f-alertas"><p class="f-rot">Pontos de atenção</p><ul>{itens}</ul></div>'
+    if aditivos:  # aditivos que valem junto com esta CCT (seção "Aditivos das CCTs")
+        itens = "".join(f'<li><a href="#{d["_ancora"]}">{esc(d["nome"])} — {esc(d["complementar"].get("assunto", ""))}'
+                        f'</a></li>' for d in aditivos)
+        alertas += f'<div class="f-aditivos"><p class="f-rot">Aditivos desta CCT</p><ul>{itens}</ul></div>'
     situacoes = ",".join(c["infos"][i]["st"] for i in infos)  # usado pelos filtros
     lojas = ", ".join(c["_lojas"])
     return f"""<article class="ficha s-{c["_situacao"]}" id="{c["_ancora"]}" data-busca="{c["_busca"]}" data-st="{situacoes}">
@@ -270,33 +297,55 @@ def secao_topo(dados, hoje) -> str:
 </header>"""
 
 
-def secao_resultado(dados, indice, principais, ccts, alertas_por_cct) -> str:
+def secao_foco(dados) -> str:
+    """Logo abaixo do pedido: o que o agente procurou em cada CCT."""
+    foco = "".join(f'<li style="--c:{COR_INFO[i["nome"]]}"><b>{esc(i["nome"])}</b><span>{esc(i.get("foco", ""))}'
+                   f'</span></li>' for i in dados["infos"])
+    return f"""
+<section class="sec foco">
+  <p class="rotulo">Foco desta consulta</p>
+  <p>A análise de cada CCT concentrou-se <b>nas seguintes informações</b>:</p>
+  <ul class="foco-lista">{foco}</ul>
+</section>"""
+
+
+def secao_legenda() -> str:
+    """Faixa própria abaixo do foco (separada dele, pedido de 26/11/2026): como ler os status, numa linha."""
+    legenda = "".join(f'<li><span class="chip {k}">{icone(k)}{ROTULO[k]}</span>{SIGNIFICADO[k]}</li>' for k in ROTULO)
+    return f"""
+<section class="sec leg">
+  <ul class="legenda"><li class="rotulo">Como ler os resultados</li>{legenda}</ul>
+</section>"""
+
+
+def secao_resultado(dados, indice, principais, ccts, alertas_por_cct, aditivos_por_cct) -> str:
     infos = [i["nome"] for i in dados["infos"]]
     lojas = {l for c in ccts for l in c["_lojas"]}
-    grupo = dados.get("grupo", "analisadas")
+    grupo = nome_grupo(dados)
     if dados.get("diaria"):
         kpis = [(len(ccts), "CCTs analisadas hoje"), (len(lojas), "lojas"),
-                (dados["_fila"], "CCTs na fila"), (dados["_total_analisadas"], "analisadas no total")]
+                (dados["_fila"], "CCTs pendentes de análise"), (dados["_total_analisadas"], "CCTs analisadas no total")]
     else:
         n_arquivos = sum(len(c["_arquivos"]) for c in ccts)
         kpis = [(len(ccts), f"CCTs {grupo}"), (len(lojas), f"lojas ({n_arquivos} arquivos)"),
-                (len(indice["ccts"]), "CCTs diferentes na pasta"), (len(indice["arquivos"]), "arquivos na pasta")]
+                (len(indice["ccts"]), "CCTs distintas na pasta"), (len(indice["arquivos"]), "arquivos na pasta")]
     caixas = "".join(f'<div class="kpi" style="--c:{c};--t:{t}"><div class="n">{n}</div><div class="l">{esc(l)}</div>'
                      f'</div>' for (n, l), (c, t) in zip(kpis, KPI_COR))
-    fichas = "".join(ficha(c, infos, alertas_por_cct.get(c["id"], [])) for c in principais)
+    fichas = "".join(ficha(c, infos, alertas_por_cct.get(c["id"], []), aditivos_por_cct.get(c["id"], []))
+                     for c in principais)
     op_info = "".join(f'<option value="{n}">{esc(i)}</option>' for n, i in enumerate(infos))
     op_st = "".join(f'<option value="{k}">{ROTULO[k]}</option>' for k in ROTULO)
     return f"""
 <section class="sec" id="resultado">
   <div class="cab-sec"><p class="rotulo">Resultado por CCT</p>
-  <div><button class="btn" id="abrir">Abrir detalhes</button> <button class="btn" id="fechar">Fechar detalhes</button></div></div>
+  <div><button class="btn" id="abrir">Expandir detalhes</button> <button class="btn" id="fechar">Recolher detalhes</button></div></div>
   <div class="kpis">{caixas}</div>
   <div class="filtros">
     <input id="busca" class="busca" type="search" aria-label="Filtrar"
       placeholder="Filtrar por cidade, loja (ex.: 044), sindicato ou registro">
     <label class="campo"><span>Situação</span><select id="f-st"><option value="">Todas</option>{op_st}</select></label>
-    <label class="campo"><span>Em qual informação</span><select id="f-info" disabled>
-      <option value="">Qualquer uma</option>{op_info}</select></label>
+    <label class="campo"><span>Informação</span><select id="f-info" disabled>
+      <option value="">Todas</option>{op_info}</select></label>
     <button class="btn" id="limpar" type="button">Limpar</button>
   </div>
   <p class="contagem" id="contagem"></p>
@@ -315,23 +364,23 @@ def secao_complementares(dados, comps, por_id) -> str:
             if r.get("st") != "nao":
                 texto = "; ".join(r.get("pontos", []))
                 pedidas.append(f"{esc(inf)}: {esc(texto[:1].lower() + texto[1:])}")
-        linha_pedidas = ("<p class=pedidas><b>Das informações pedidas:</b> " + "; ".join(pedidas) + "</p>"
-                         if pedidas else "<p class=pedidas>Não trata de nenhuma das informações pedidas.</p>")
+        linha_pedidas = ("<p class=pedidas><b>Informações solicitadas:</b> " + "; ".join(pedidas) + "</p>"
+                         if pedidas else "<p class=pedidas>Não dispõe sobre as informações solicitadas.</p>")
         if k.get("principal") in por_id:
             p = por_id[k["principal"]]
-            principal = f'CCT principal destas lojas: <a href="#{p["_ancora"]}">{esc(p["nome"])}</a>.'
+            de = f'da CCT de <a href="#{p["_ancora"]}">{esc(p["nome"])}</a>'
         else:
-            principal = esc(k.get("principal_txt", ""))
-        itens.append(f"""<article id="{c["_ancora"]}" data-busca="{c["_busca"]}">
+            txt = k.get("principal_txt") or "CCT principal destas lojas não incluída nesta consulta."
+            de = esc(txt[:1].upper() + txt[1:])
+        itens.append(f"""<article id="{c["_ancora"]}" data-busca="{c["_busca"]}" data-nome="{esc(c["nome"])}">
+  <p class="ad-de"><span class="chip-ad">Aditivo</span>{de}</p>
   <h3>{esc(c["nome"])} <span>— {esc(k.get("assunto", ""))}</span></h3>
   <p class="doc">{esc(c["_doc"])} · {esc(vencimento(c))} · lojas {esc(", ".join(c["_lojas"]))} ·
-  {link_pdf(c, None, "abrir PDF")}</p>
-  <ul>{"".join(f"<li>{esc(p)}</li>" for p in k.get("pontos", []))}</ul>{linha_pedidas}
-  <p class="pedidas">{principal}</p></article>""")
+  {link_pdf(c, None, "Abrir PDF")}</p>
+  <ul>{"".join(f"<li>{esc(p)}</li>" for p in k.get("pontos", []))}</ul>{linha_pedidas}</article>""")
     return f"""
-<section class="sec">
-  <p class="rotulo">CCTs complementares</p>
-  <p class="detalhe">Acordos curtos sobre outro assunto, que valem junto com a CCT principal das mesmas lojas.</p>
+<section class="sec" id="aditivos">
+  <p class="rotulo">Aditivos das CCTs</p>
   <div class="comps">{"".join(itens)}</div>
 </section>"""
 
@@ -368,43 +417,22 @@ def secao_alertas(dados, por_id) -> str:
 </section>"""
 
 
-def secao_sobre(dados, indice, principais, ccts) -> str:
-    """Fim da página: o que foi procurado, como ler os resultados e como o relatório foi feito."""
-    infos = dados["infos"]
-    grupo = dados.get("grupo", "analisadas")
-    foco = "".join(f'<li style="--c:{COR_INFO[i["nome"]]}"><b>{esc(i["nome"])}</b><span>{esc(i.get("foco", ""))}'
-                   f'</span></li>' for i in infos)
-    legenda = "".join(f'<li><span class="chip {k}">{icone(k)}{ROTULO[k]}</span>{SIGNIFICADO[k]}</li>' for k in ROTULO)
-    comp = len(ccts) - len(principais)
-    explica = (f"Várias lojas usam a mesma CCT: os {len(indice['arquivos'])} arquivos da pasta têm "
-               f"{len(indice['ccts'])} textos diferentes. Das {len(ccts)} CCTs {grupo}, "
-               + ("1 é principal" if len(principais) == 1 else f"{len(principais)} são principais"))
-    if comp:
-        explica += (" e " + ("1 trata" if comp == 1 else f"{comp} tratam")
-                    + " só de outro assunto (horários, feriados, banco de horas).")
-    else:
-        explica += "."
+def secao_sobre(dados) -> str:
+    """Fim da página: como o relatório foi feito."""
+    grupo = nome_grupo(dados)
     passos = [
-        ("Sem IA", "Separar", f"Um programa abre os {len(indice['arquivos'])} PDFs da pasta, junta os que têm o "
-         f"mesmo texto e separa as CCTs {grupo}."),
-        ("Com IA", "Ler", "Para cada CCT, a IA olha a lista de cláusulas e lê só as que falam das informações "
-         "pedidas. Ela anota o valor, a cláusula e a página."),
-        ("Com IA", "Revisar", "As respostas são juntadas e comparadas. O que falta ou parece errado vira "
-         "ponto de atenção."),
-        ("Sem IA", "Montar", "Um programa monta esta página e copia do cabeçalho de cada CCT o registro, a "
-         "vigência e os sindicatos. Nenhum valor é calculado ou completado por ele."),
+        ("Sem IA", "Seleção", f"Um programa lê todos os PDFs da pasta, agrupa os que têm o mesmo texto e "
+         f"seleciona as CCTs {grupo}."),
+        ("Com IA", "Leitura", "Para cada CCT, a IA consulta a lista de cláusulas e lê apenas as que tratam das "
+         "informações solicitadas, registrando o valor, a cláusula e a página."),
+        ("Com IA", "Revisão", "As respostas são consolidadas e comparadas. Ausências e inconsistências são "
+         "registradas como pontos de atenção."),
+        ("Sem IA", "Montagem", "Um programa gera esta página e transcreve do cabeçalho de cada CCT o registro, a "
+         "vigência e os sindicatos, sem calcular nem completar valores."),
     ]
     caixas = "".join(f'<div class="passo {"com-ia" if t == "Com IA" else ""}"><span class="ia">{t}</span>'
                      f'<h3>{i}. {esc(n)}</h3><p>{esc(d)}</p></div>' for i, (t, n, d) in enumerate(passos, 1))
     return f"""
-<section class="sec foco">
-  <p class="rotulo">Foco desta consulta</p>
-  <p>O agente concentrou a análise de cada CCT <b>nestas informações</b>:</p>
-  <ul class="foco-lista">{foco}</ul>
-  <p class="rotulo" style="margin-top:20px">Como ler os resultados</p>
-  <ul class="legenda">{legenda}</ul>
-  <p class="detalhe">{esc(explica)}</p>
-</section>
 <section class="sec">
   <p class="rotulo">Como este relatório foi feito</p>
   <div class="passos">{caixas}</div>
@@ -452,8 +480,11 @@ ul{margin:0;padding-left:18px}
 .foco-lista b{display:flex;align-items:center;gap:8px;margin-bottom:4px}
 .foco-lista b::before{content:"";width:10px;height:10px;background:var(--c);flex:none}
 .foco-lista span{font-size:12.5px;color:var(--texto-2)}
-.legenda{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:10px 26px;font-size:13px;color:var(--texto-2)}
-.legenda li{display:flex;align-items:center;gap:8px}
+.sec.leg{padding:14px 0}
+.legenda{list-style:none;padding:0;margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 20px;font-size:12.5px;color:var(--texto-2)}
+.legenda li{display:flex;align-items:center;gap:6px}
+.legenda li.rotulo{margin:0}
+.legenda .chip{padding:2px 8px;font-size:12px}
 .chip{display:inline-flex;align-items:center;font-weight:700;color:var(--texto);padding:3px 10px;font-size:12.5px}
 .chip.sim{background:var(--t-sim)} .chip.parcial{background:var(--t-parcial)} .chip.nao{background:var(--t-nao)}
 .ic{flex:none;vertical-align:-1px;margin-right:6px}
@@ -525,6 +556,8 @@ ul{margin:0;padding-left:18px}
 .pisos td.num{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
 .pisos td:last-child{white-space:nowrap;color:var(--texto-2)}
 .pisos .nota{display:block;font-size:12px;color:#7A5B00}
+.pisos.prop{width:auto;min-width:240px;margin-top:6px;font-size:12.5px}
+.pisos.prop td:last-child{color:var(--texto)}
 .f-vazio{margin:0;color:var(--texto-3)}
 .f-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;margin-top:14px}
 .f-grade:first-child{margin-top:0}
@@ -560,9 +593,13 @@ ul{margin:0;padding-left:18px}
 .trecho blockquote{margin:6px 0 0;padding:6px 12px;border-left:3px solid var(--c,var(--borda-2));background:var(--fundo);font-size:12.5px;color:var(--texto-2)}
 .obs{margin-top:8px;padding-top:10px;border-top:1px solid var(--borda);font-size:13px;color:var(--texto-2)}
 .obs b{color:var(--texto)}
-/* complementares e como foi feito */
+/* aditivos (CCTs complementares) e como foi feito */
+.f-aditivos{margin-top:14px;font-size:13px}
+.f-aditivos ul{list-style:none;padding:0}
 .comps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
 .comps article{background:var(--card);border:1px solid var(--borda);border-top:4px solid var(--n-baixo);padding:14px 16px;font-size:13px;scroll-margin-top:12px}
+.ad-de{margin:0 0 6px;font-size:12.5px;color:var(--texto-2)}
+.chip-ad{display:inline-block;margin-right:8px;padding:2px 7px;font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--verde);border:1px solid var(--verde)}
 .comps h3 span{font-weight:400;color:var(--texto-2)}
 .comps .doc{margin:2px 0 8px;font-size:12px;color:var(--texto-2)}
 .comps ul{color:var(--texto-2)}
@@ -625,8 +662,21 @@ function filtrar() {
     el.classList.toggle('oculto', q !== '' && !el.dataset.busca.includes(q)));
   const filtro = st ? ' · ' + fSt.options[fSt.selectedIndex].text + ' em ' +
                  (inf === '' ? 'alguma informação' : fInfo.options[fInfo.selectedIndex].text) : '';
-  contagem.textContent = (vistas === total && !q && !st) ? 'Mostrando as ' + total + ' CCTs'
-                        : 'Mostrando ' + vistas + ' de ' + total + ' CCTs' + filtro;
+  contagem.textContent = (vistas === total && !q && !st) ? 'Exibindo ' + total + ' CCTs'
+                        : 'Exibindo ' + vistas + ' de ' + total + ' CCTs' + filtro;
+  // aditivos que batem com a pesquisa: ficam numa seção mais abaixo, então a contagem aponta para eles
+  const ads = [...document.querySelectorAll('.comps [data-busca]')].filter(el => !el.classList.contains('oculto'));
+  const secAd = document.getElementById('aditivos');
+  if (secAd) secAd.classList.toggle('oculto', ads.length === 0);
+  if (ads.length) {
+    contagem.append(' · ' + (ads.length === 1 ? '1 aditivo: ' : ads.length + ' aditivos: '));
+    ads.forEach((el, i) => {
+      if (i) contagem.append(', ');
+      const a = document.createElement('a');
+      a.href = '#' + el.id; a.textContent = el.dataset.nome + ' ↓';
+      contagem.append(a);
+    });
+  }
 }
 busca.addEventListener('input', filtrar);
 fInfo.addEventListener('change', filtrar);
@@ -654,7 +704,7 @@ function destacarAlerta(alerta, cct, nome) {
   const link = alerta.querySelector('.onde a[href="#' + cct + '"]');
   if (link) link.classList.add('marcado');
   const voltar = document.createElement('a');
-  voltar.href = '#' + cct; voltar.className = 'voltar'; voltar.textContent = '↩ Voltar para ' + nome;
+  voltar.href = '#' + cct; voltar.className = 'voltar'; voltar.textContent = '↩ Retornar à CCT de ' + nome;
   alerta.appendChild(voltar);
   alerta.scrollIntoView({behavior: 'smooth', block: 'center'});
 }
@@ -688,11 +738,16 @@ def montar(dados, indice, hoje) -> str:
             alertas_por_cct.setdefault(cid, []).append(a)
     for lista in alertas_por_cct.values():
         lista.sort(key=lambda a: list(NIVEL).index(a["nivel"]))
+    aditivos_por_cct = {}
+    for c in comps:
+        aditivos_por_cct.setdefault(c["complementar"].get("principal"), []).append(c)
     corpo = (secao_topo(dados, hoje)
-             + secao_resultado(dados, indice, principais, ccts, alertas_por_cct)
+             + secao_foco(dados)
+             + secao_legenda()
+             + secao_resultado(dados, indice, principais, ccts, alertas_por_cct, aditivos_por_cct)
              + secao_complementares(dados, comps, por_id)
              + secao_alertas(dados, por_id)
-             + secao_sobre(dados, indice, principais, ccts))
+             + secao_sobre(dados))
     return f"""<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Consulta de CCTs</title><style>{CSS}</style></head>
@@ -700,6 +755,54 @@ def montar(dados, indice, hoje) -> str:
 <footer>Gerado automaticamente pelo agente de consulta de CCTs · {hoje:%d/%m/%Y}</footer>
 </div><script>{JS}</script></body></html>
 """
+
+
+REGRA_APRENDIZ = ("valor_fixo", "percentual_piso", "salario_minimo", "salario_minimo_hora", "outra")
+
+
+def _num(v) -> bool:
+    """Número ou null (null = o texto não permite saber o valor)."""
+    return v is None or (isinstance(v, (int, float)) and not isinstance(v, bool))
+
+
+def faltas_para_excel(inf, r) -> list:
+    """Campos que a planilha do Cargos vai usar (pedido de 26/11/2026): obrigatórios na Lista do Cargos.
+    Dado que a CCT não traz é null ou lista vazia, nunca campo ausente; assim um esquecimento não passa calado."""
+    d = r.get("dados") if isinstance(r.get("dados"), dict) else None
+    if inf == "Pisos salariais":
+        pisos = r.get("pisos") or []
+        if not pisos or any("valor_num" not in p or not _num(p["valor_num"]) or not p.get("desde") for p in pisos):
+            return ["'pisos' precisa de ao menos um item, e cada piso de 'valor_num' (número, ou null se o texto "
+                    "não traz o valor) e 'desde'"]
+    elif inf == "Reajustes":
+        if d is None or not d.get("etapas") or "teto" not in d or not isinstance(d.get("proporcional"), list):
+            return ["'dados' precisa de 'etapas' (ao menos uma), 'teto' (número ou null) e 'proporcional' "
+                    "(lista vazia se a CCT não tiver tabela)"]
+        erros = []
+        if any(not e.get("desde") or "percentual" not in e or not _num(e["percentual"]) or "base" not in e
+               for e in d["etapas"]):
+            erros.append("cada etapa precisa de 'percentual' (número ou null), 'desde' e 'base' (mês dos salários "
+                         "sobre os quais incide, ou null)")
+        if not _num(d["teto"]):
+            erros.append("'teto' deve ser número ou null")
+        if any(not l.get("admissao") or l.get("percentual") is None or not _num(l["percentual"])
+               for l in d["proporcional"]):
+            erros.append("cada linha de 'proporcional' precisa de 'admissao' e 'percentual' (número)")
+        return erros
+    elif inf == "Retroatividade":
+        if (d is None or "desde" not in d or not isinstance(d.get("pagamento"), list) or "parcelas" not in d
+                or not _num(d["parcelas"])):
+            return ["'dados' precisa de 'desde' (data ou null), 'pagamento' (lista de meses, vazia se a CCT não "
+                    "diz) e 'parcelas' (número ou null)"]
+    elif inf == "Jovem aprendiz":
+        if d is None or d.get("regra") not in REGRA_APRENDIZ:
+            return [f"'dados' precisa de 'regra' ({', '.join(REGRA_APRENDIZ)})"]
+    elif inf == "Quebra de caixa":
+        if d is None or not d.get("regras") or any("percentual" not in g or not _num(g["percentual"])
+                                                   or not g.get("base") for g in d["regras"]):
+            return ["'dados' precisa de 'regras' (ao menos uma), cada uma com 'percentual' (número ou null) e "
+                    "'base'"]
+    return []
 
 
 def conferir(dados, indice):
@@ -721,6 +824,8 @@ def conferir(dados, indice):
                 if not p.get("funcao") or not p.get("valor"):
                     erros.append(f"CCT '{c['nome']}', {inf}: todo piso precisa de 'funcao' e 'valor'")
                     break
+            if r["st"] != "nao":
+                erros += [f"CCT '{c['nome']}', {inf}: {e}" for e in faltas_para_excel(inf, r)]
     for a in dados.get("alertas", []):
         if a.get("nivel") not in NIVEL:
             erros.append(f"Ponto de atenção '{a.get('titulo')}': nível deve ser alto, medio ou baixo")
@@ -742,7 +847,7 @@ def main():
     destino.write_text(montar(dados, indice, hoje), encoding="utf-8")
     principais = sum(1 for c in dados["ccts"] if not c["_complementar"])
     print(f"Relatório salvo em {destino} ({principais} CCTs principais, "
-          f"{len(dados['ccts']) - principais} complementares, {len(dados.get('alertas', []))} pontos de atenção)")
+          f"{len(dados['ccts']) - principais} aditivos, {len(dados.get('alertas', []))} pontos de atenção)")
 
 
 if __name__ == "__main__":

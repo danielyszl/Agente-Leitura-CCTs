@@ -7,15 +7,15 @@
  "infos": [
   {
    "nome": "Pisos salariais",
-   "foco": "todos os pisos, função por função (geral, comissionista, caixa, limpeza, administrativo, estoque...), com a data de início"
+   "foco": "todos os pisos, função por função (admissão ou experiência, geral, comissionista, caixa, limpeza, aprendiz...), com o valor e a data de cada etapa"
   },
   {
    "nome": "Reajustes",
-   "foco": "todos os reajustes previstos, com data e percentual, inclusive escalonados, teto e regra para admitidos depois"
+   "foco": "todos os reajustes, com data, percentual e mês dos salários sobre os quais incide; teto; tabela completa de reajuste proporcional por mês de admissão"
   },
   {
    "nome": "Retroatividade",
-   "foco": "se pisos e reajustes valem desde uma data anterior e como pagar as diferenças"
+   "foco": "data desde a qual pisos e reajustes valem; meses de folha e número de parcelas para pagar as diferenças"
   },
   {
    "nome": "Salário mínimo ou piso regional",
@@ -23,7 +23,7 @@
   },
   {
    "nome": "Jovem aprendiz",
-   "foco": "salário do aprendiz: valor, percentual do piso ou salário mínimo/hora"
+   "foco": "salário do aprendiz: valor fixo, percentual do piso ou salário mínimo (mensal ou por hora)"
   },
   {
    "nome": "ATS",
@@ -35,7 +35,7 @@
   },
   {
    "nome": "Quebra de caixa",
-   "foco": "adicional de quem trabalha no caixa: percentual e base de cálculo"
+   "foco": "adicional de quem trabalha no caixa: percentual, base de cálculo e condições"
   },
   {
    "nome": "Horas extras",
@@ -54,22 +54,26 @@
       {
        "funcao": "Comissionista (salário misto ou só comissões)",
        "valor": "R$ 2.070,00,00",
+       "valor_num": 2070.0,
        "desde": "01/10/2025",
        "nota": "No texto, “,00” aparece repetido; o extenso confirma R$ 2.070,00"
       },
       {
        "funcao": "Salário fixo",
        "valor": "R$ 1.910,00",
+       "valor_num": 1910.0,
        "desde": "01/10/2025"
       },
       {
        "funcao": "Limpeza / boy",
        "valor": "R$ 1.910,00",
+       "valor_num": 1910.0,
        "desde": "01/10/2025"
       },
       {
        "funcao": "Sem experiência no comércio varejista (primeiros 60 dias)",
        "valor": "R$ 1.880,00",
+       "valor_num": 1880.0,
        "desde": "01/10/2025"
       }
      ],
@@ -82,11 +86,20 @@
     },
     "Reajustes": {
      "st": "sim",
-     "curta": "6,10% em 01/10/2025 · proporcional para admitidos depois",
+     "curta": "6,10% em 01/10/2025 · teto R$ 8.290,28",
+     "dados": {
+      "etapas": [
+       {
+        "percentual": 6.1,
+        "desde": "01/10/2025",
+        "base": "10/2024"
+       }
+      ],
+      "teto": 8290.28
+     },
      "pontos": [
       "6,10% em 01/10/2025, sobre o salário de outubro/2024",
       "Vale até a parcela de R$ 8.290,28; acima disso, livre negociação",
-      "Admitidos depois da data-base: tabela proporcional de 6,10% (out/24) a 0,60% (set/25)",
       "Compensa aumentos do período, exceto aprendizagem, idade, promoção, transferência e equiparação"
      ],
      "clausula": "CLÁUSULA QUARTA - REAJUSTE SALARIAL; CLÁUSULA QUINTA - REAJUSTE SALARIAL PROPORCIONAL",
@@ -96,6 +109,13 @@
     "Retroatividade": {
      "st": "sim",
      "curta": "Sim: diferença de outubro/2025 paga com a folha de novembro/2025",
+     "dados": {
+      "desde": "01/10/2025",
+      "pagamento": [
+       "11/2025"
+      ],
+      "parcelas": 1
+     },
      "pontos": [
       "Pisos e reajuste valem desde 01/10/2025",
       "A diferença de outubro/2025 é paga junto com a folha de novembro/2025"
@@ -149,6 +169,19 @@
     "Quebra de caixa": {
      "st": "sim",
      "curta": "15% do salário · 12% para admitidos desde 01/01/2003",
+     "dados": {
+      "regras": [
+       {
+        "percentual": 15.0,
+        "base": "salário efetivamente recebido"
+       },
+       {
+        "percentual": 12.0,
+        "base": "salário efetivamente recebido",
+        "condicao": "admitidos a partir de 01/01/2003"
+       }
+      ]
+     },
      "pontos": [
       "Só para quem é exclusivamente caixa ou cobrador",
       "15% do salário efetivamente recebido",
@@ -204,18 +237,21 @@
       {
        "funcao": "Geral (empregados abrangidos)",
        "valor": "R$ 1.800,00",
+       "valor_num": 1800.0,
        "desde": "01/11/2025",
        "nota": "Não vale para jornada reduzida"
       },
       {
        "funcao": "Comissionista (salário misto)",
        "valor": "R$ 1.800,00",
+       "valor_num": 1800.0,
        "desde": "01/11/2025",
        "nota": "É o mínimo da parte fixa"
       },
       {
        "funcao": "Operador de caixa",
        "valor": "R$ 1.833,00",
+       "valor_num": 1833.0,
        "desde": "01/11/2025"
       }
      ],
@@ -228,10 +264,20 @@
     },
     "Reajustes": {
      "st": "parcial",
-     "curta": "“7% (nove e meio por cento)” · número e extenso não batem",
+     "curta": "“7% (nove e meio por cento)” · número e extenso divergem",
+     "dados": {
+      "etapas": [
+       {
+        "percentual": null,
+        "desde": "01/11/2025",
+        "base": "10/2025"
+       }
+      ],
+      "teto": null
+     },
      "pontos": [
       "01/11/2025, sobre os salários de 31/10/2025",
-      "Texto: “7% (nove e meio por cento)”; número e extenso não batem",
+      "Texto: “7% (nove e meio por cento)”; número e extenso divergem",
       "Compensa antecipações, exceto promoção, equiparação e fim de aprendizagem",
       "Sem teto e sem regra para admitidos depois da data-base"
      ],
@@ -242,10 +288,15 @@
     "Retroatividade": {
      "st": "parcial",
      "curta": "Vale desde 01/11/2025; sem regra para as diferenças",
+     "dados": {
+      "desde": "01/11/2025",
+      "pagamento": [],
+      "parcelas": null
+     },
      "pontos": [
       "Pisos e reajuste valem a partir de 01/11/2025",
       "A CCT só foi registrada no MTE em 14/04/2026",
-      "Não diz como nem quando pagar as diferenças"
+      "Não define forma nem prazo de pagamento das diferenças"
      ],
      "clausula": "CLÁUSULA TERCEIRA - SALÁRIO NORMATIVO DA CATEGORIA; CLÁUSULA QUARTA - REAJUSTE SALARIAL",
      "pag": "1-2",
@@ -270,11 +321,11 @@
     },
     "Feriados e domingos": {
      "st": "parcial",
-     "curta": "Feriado: “R$ 130,00 (cento e cinquenta reais)” · número e extenso não batem",
+     "curta": "Feriado: “R$ 130,00 (cento e cinquenta reais)” · número e extenso divergem",
      "pontos": [
       "Proibido trabalhar em 01/01, 01/05 e 25/12",
       "Demais feriados: até 18h, com Termo de Acordo enviado aos sindicatos",
-      "Feriado sem folga: “R$ 130,00 (cento e cinquenta reais)”; número e extenso não batem",
+      "Feriado sem folga: “R$ 130,00 (cento e cinquenta reais)”; número e extenso divergem",
       "Feriado com folga em até 30 dias: R$ 80,00",
       "Domingo no comércio em geral: só com acordo coletivo"
      ],
@@ -285,9 +336,17 @@
     "Quebra de caixa": {
      "st": "sim",
      "curta": "10% sobre o piso da categoria",
+     "dados": {
+      "regras": [
+       {
+        "percentual": 10.0,
+        "base": "piso da categoria"
+       }
+      ]
+     },
      "pontos": [
-      "Para caixa ou serviço parecido, com reflexo em 13º, férias e rescisão",
-      "Não diz se a base é o piso geral (R$ 1.800,00) ou o de caixa (R$ 1.833,00)"
+      "Para caixa ou função similar, com reflexo em 13º, férias e rescisão",
+      "Não especifica se a base é o piso geral (R$ 1.800,00) ou o de caixa (R$ 1.833,00)"
      ],
      "clausula": "CLÁUSULA DÉCIMA - QUEBRA DE CAIXA",
      "pag": "4",
@@ -316,8 +375,8 @@
     "f31c50934a"
    ],
    "pontos": [
-    "Nova Andradina, reajuste: “7% (nove e meio por cento)”. O número e o extenso não batem, e o texto não permite saber qual vale.",
-    "Nova Andradina, feriado sem folga: “R$ 130,00 (cento e cinquenta reais)”. O número e o extenso não batem, e o texto não permite saber qual vale."
+    "Nova Andradina, reajuste: “7% (nove e meio por cento)”. O número e o extenso divergem, e o texto não permite identificar qual valor prevalece.",
+    "Nova Andradina, feriado sem folga: “R$ 130,00 (cento e cinquenta reais)”. O número e o extenso divergem, e o texto não permite identificar qual valor prevalece."
    ]
   },
   {

@@ -1,20 +1,34 @@
 {
   "$schema": "https://opencode.ai/config.json",
+  "permission": {
+    "external_directory": { "*AgenteLeituraCCTs*": "deny" },
+    "read": { "*AgenteLeituraCCTs*": "deny", "*config.ini": "deny" },
+    "bash": { "*AgenteLeituraCCTs*": "deny", "*config.ini*": "deny" }
+  },
   "agent": {
     "leitor-ccts": {
       "description": "Lê uma CCT do projeto (só as cláusulas ou páginas necessárias) com a ferramenta ferramentas.py e responde as informações pedidas sobre ela, citando a cláusula de origem. Use para extrair a informação de cada CCT encontrada pelo buscar.",
       "mode": "subagent",
-      "prompt": "{file:./.claude/agents/leitor-ccts.md}",
+      "prompt": "{file:./.agents/agents/leitor-ccts.md}",
       "permission": {
         "edit": "deny",
-        "bash": { "*": "deny", "python ferramentas.py *": "allow" }
+        "bash": { "*": "deny", "python ferramentas.py *": "allow", "python3 ferramentas.py *": "allow" }
+      }
+    },
+    "revisor-ccts": {
+      "description": "Revê a análise de uma CCT já lida: confere cada informação respondida contra o texto da CCT com a ferramenta ferramentas.py e devolve ok ou o erro com a correção, citando a cláusula. Use depois da leitura e da interpretação, antes de montar o relatório.",
+      "mode": "subagent",
+      "prompt": "{file:./.agents/agents/revisor-ccts.md}",
+      "permission": {
+        "edit": "deny",
+        "bash": { "*": "deny", "python ferramentas.py *": "allow", "python3 ferramentas.py *": "allow" }
       }
     }
   },
   "command": {
     "consulta": {
       "description": "Consulta as CCTs (ex.: atrasadas, todas, ou uma pergunta livre) e gera saida/consulta.html",
-      "template": "Carregue a skill `consulta` (ferramenta skill) e siga todas as instruções dela, do passo 1 ao fim.\n\nPedido do usuário: $ARGUMENTS\n\nNa skill, o pedido aparece como um marcador de argumentos: use o pedido acima no lugar dele. Para ler cada CCT, use o subagente `leitor-ccts`."
+      "template": "Leia o arquivo `.agents/skills/consulta/SKILL.md` e siga todas as instruções dele, do início ao fim.\n\nPedido do usuário: $ARGUMENTS\n\nNo arquivo, o pedido aparece como um marcador de argumentos: use o pedido acima no lugar dele. Para ler cada CCT, use o subagente `leitor-ccts`."
     }
   }
 }
