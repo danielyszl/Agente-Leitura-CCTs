@@ -35,9 +35,13 @@ NIVEL = {"alto": ("Alto", "requer solução antes do uso da informação"),
          "medio": ("Médio", "requer conferência no PDF antes do uso"),
          "baixo": ("Baixo", "informativo, sem impacto no resultado")}
 # Cores validadas para daltonismo sobre fundo branco (script validate_palette da skill de gráficos).
-# A ordem importa: cores parecidas nunca ficam lado a lado.
+# A ordem importa: cores parecidas nunca ficam lado a lado. As 9 cobrem a Lista do Cargos (pedido de 30/11/2026);
+# as 4 últimas (marrom, verde-musgo, magenta, lilás) ficam longe também das cores de status e de alerta
+# (ΔE >= 15), para uma informação nunca parecer "Encontrado", "Parcial" ou alerta. Feriados era ciano, mas ficava
+# a ΔE 8 do azul dos pisos (30/11/2026). Toda cor vai ao lado do nome da informação.
 COR = {"sim": "#2E9B45", "parcial": "#E0A100", "nao": "#7D8A80", "outra": "#7D8A80",
-       "infos": ["#2a78d6", "#e87ba4", "#6250d6", "#eb6834", "#1baf7a"]}  # uma por informação, na ordem
+       "infos": ["#2a78d6", "#e87ba4", "#6250d6", "#eb6834", "#1baf7a",
+                 "#a0662c", "#39621c", "#b5419a", "#af7afe"]}  # uma por informação, na ordem
 COR_INFO = {}  # nome da informação -> cor (preenchido em montar)
 # Números do resumo: (cor do número, fundo do cartão)
 KPI_COR = [("#1c5cab", "#EAF2FC"), ("#4a3aa7", "#EFEDFB"), ("#B8461C", "#FDEEE7"), ("#1C6D27", "#E9F6EC")]
@@ -134,7 +138,9 @@ def carregar(caminho: Path):
         c.update({
             "_arquivos": arquivos,
             "_pdfs": sorted(pdfs_por_id.get(c["id"], [])),
-            "_lojas": sorted({a.split("_")[0] for a in arquivos}),
+            # o arquivo começa pelas lojas: "552, 584, 676_FECOSUL_..." são 3 lojas, não 1
+            "_lojas": sorted({l.strip() for a in arquivos for l in a.split("_")[0].split(",") if l.strip()},
+                             key=lambda l: (not l.isdigit(), int(l) if l.isdigit() else 0, l)),
             "_registro": registro,
             "_uf": registro[:2] if registro else "?",
             "_tipo": tipo,
@@ -258,6 +264,14 @@ def detalhe_fontes(c, infos) -> str:
     return "".join(corpo)
 
 
+def faixa_lojas(c) -> str:
+    """Lojas em destaque logo abaixo do município (pedido de 26/11/2026: antes ficavam por último, despercebidas)."""
+    if not c["_lojas"]:
+        return ""
+    lojas = "".join(f'<span class="loja">{esc(l)}</span>' for l in c["_lojas"])
+    return f'<p class="lojas"><span class="lojas-rot">{"Loja" if len(c["_lojas"]) == 1 else "Lojas"}</span>{lojas}</p>'
+
+
 def ficha(c, infos, meus, aditivos) -> str:
     com_pisos = next((i for i in infos if "pisos" in c["infos"][i]), None)
     blocos = "".join(bloco_info(i, c["infos"][i]) for i in infos if i != com_pisos)
@@ -273,13 +287,11 @@ def ficha(c, infos, meus, aditivos) -> str:
                         f'</a></li>' for d in aditivos)
         alertas += f'<div class="f-aditivos"><p class="f-rot">Aditivos desta CCT</p><ul>{itens}</ul></div>'
     situacoes = ",".join(c["infos"][i]["st"] for i in infos)  # usado pelos filtros
-    lojas = ", ".join(c["_lojas"])
     return f"""<article class="ficha s-{c["_situacao"]}" id="{c["_ancora"]}" data-busca="{c["_busca"]}" data-st="{situacoes}">
-<header class="f-cab"><div><h3>{esc(c["nome"])}</h3><p class="doc">{esc(c["_doc"])}</p></div>
+<header class="f-cab"><div><h3>{esc(c["nome"])}</h3><p class="doc">{esc(c["_doc"])}</p>{faixa_lojas(c)}</div>
 <span class="sit">{esc(vencimento(c))}</span></header>
 <dl class="f-dados">{sindicatos(c)}
-<div><dt>Vigência</dt><dd>{br(c["_ini"])} a {br(c["_fim"])}<br>data-base {esc(c["_data_base"] or "—")}</dd></div>
-<div><dt>Lojas ({len(c["_lojas"])})</dt><dd>{esc(lojas)}</dd></div></dl>
+<div><dt>Vigência</dt><dd>{br(c["_ini"])} a {br(c["_fim"])}<br>data-base {esc(c["_data_base"] or "—")}</dd></div></dl>
 <div class="f-corpo">{pisos}<div class="f-grade">{blocos}</div>{alertas}</div>
 <details class="f-det"><summary>Ver detalhes e fontes</summary><div class="f-det-corpo">{detalhe_fontes(c, infos)}</div></details>
 </article>"""
@@ -298,13 +310,14 @@ def secao_topo(dados, hoje) -> str:
 
 
 def secao_foco(dados) -> str:
-    """Logo abaixo do pedido: o que o agente procurou em cada CCT."""
-    foco = "".join(f'<li style="--c:{COR_INFO[i["nome"]]}"><b>{esc(i["nome"])}</b><span>{esc(i.get("foco", ""))}'
-                   f'</span></li>' for i in dados["infos"])
+    """Logo abaixo do pedido: as informações procuradas, só pelo nome (pedido de 30/11/2026: o Cargos conhece os
+    termos). O `foco` detalhado é a instrução do leitor; no relatório aparece só ao passar o mouse."""
+    foco = "".join(f'<li style="--c:{COR_INFO[i["nome"]]}" title="{esc(i.get("foco", ""))}">{esc(i["nome"])}</li>'
+                   for i in dados["infos"])
     return f"""
 <section class="sec foco">
   <p class="rotulo">Foco desta consulta</p>
-  <p>A análise de cada CCT concentrou-se <b>nas seguintes informações</b>:</p>
+  <p>A análise de cada CCT concentrou-se nas seguintes informações:</p>
   <ul class="foco-lista">{foco}</ul>
 </section>"""
 
@@ -375,8 +388,8 @@ def secao_complementares(dados, comps, por_id) -> str:
         itens.append(f"""<article id="{c["_ancora"]}" data-busca="{c["_busca"]}" data-nome="{esc(c["nome"])}">
   <p class="ad-de"><span class="chip-ad">Aditivo</span>{de}</p>
   <h3>{esc(c["nome"])} <span>— {esc(k.get("assunto", ""))}</span></h3>
-  <p class="doc">{esc(c["_doc"])} · {esc(vencimento(c))} · lojas {esc(", ".join(c["_lojas"]))} ·
-  {link_pdf(c, None, "Abrir PDF")}</p>
+  {faixa_lojas(c)}
+  <p class="doc">{esc(c["_doc"])} · {esc(vencimento(c))} · {link_pdf(c, None, "Abrir PDF")}</p>
   <ul>{"".join(f"<li>{esc(p)}</li>" for p in k.get("pontos", []))}</ul>{linha_pedidas}</article>""")
     return f"""
 <section class="sec" id="aditivos">
@@ -475,11 +488,8 @@ ul{margin:0;padding-left:18px}
 .rotulo{margin:0 0 10px;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--texto-2)}
 .detalhe{margin:8px 0 0;font-size:13px;color:var(--texto-2)}
 .foco p{margin:0 0 10px}
-.foco-lista{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
-.foco-lista li{background:var(--card);border:1px solid var(--borda);border-top:4px solid var(--c);padding:12px 14px}
-.foco-lista b{display:flex;align-items:center;gap:8px;margin-bottom:4px}
-.foco-lista b::before{content:"";width:10px;height:10px;background:var(--c);flex:none}
-.foco-lista span{font-size:12.5px;color:var(--texto-2)}
+.foco-lista{list-style:none;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:8px}
+.foco-lista li{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--borda);border-left:4px solid var(--c);padding:6px 12px;font-size:13.5px;font-weight:600;cursor:help}
 .sec.leg{padding:14px 0}
 .legenda{list-style:none;padding:0;margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 20px;font-size:12.5px;color:var(--texto-2)}
 .legenda li{display:flex;align-items:center;gap:6px}
@@ -536,11 +546,14 @@ ul{margin:0;padding-left:18px}
 .f-cab{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:8px 16px;padding:14px 18px 12px}
 .f-cab h3{font-size:19px;line-height:1.25}
 .f-cab .doc{margin:2px 0 0;font-size:12.5px;color:var(--texto-2)}
+.lojas{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 0}
+.lojas-rot{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--texto-2);margin-right:2px}
+.loja{font-size:15px;font-weight:700;color:var(--verde);background:var(--t-sim);border:1px solid var(--verde-vivo);padding:1px 10px;font-variant-numeric:tabular-nums}
 .sit{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:6px 10px;background:var(--t-sim);color:var(--verde);white-space:nowrap}
 .s-vencida .sit{background:var(--t-alto);color:var(--n-alto)}
 .s-futura .sit{background:var(--t-baixo);color:var(--n-baixo)}
 .s-sem_vigencia .sit{background:var(--t-nao);color:var(--texto-2)}
-.f-dados{display:grid;grid-template-columns:3fr 3fr 2fr 2fr;gap:2px;margin:0 18px}
+.f-dados{display:grid;grid-template-columns:3fr 3fr 2fr;gap:2px;margin:0 18px}
 .f-dados div{background:var(--fundo);padding:8px 12px;min-width:0}
 .f-dados .dois{grid-column:span 2}
 .f-dados dt,.f-rot{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--texto-2)}
@@ -725,7 +738,7 @@ document.getElementById('fechar').onclick = () => document.querySelectorAll('.f-
 
 def montar(dados, indice, hoje) -> str:
     COR_INFO.clear()
-    for n, inf in enumerate(dados["infos"]):  # sem repetir cor: da 6ª informação em diante, cinza
+    for n, inf in enumerate(dados["infos"]):  # sem repetir cor: da 10ª informação em diante, cinza
         COR_INFO[inf["nome"]] = COR["infos"][n] if n < len(COR["infos"]) else COR["outra"]
     ccts = dados["ccts"]
     por_id = {c["id"]: c for c in ccts}
