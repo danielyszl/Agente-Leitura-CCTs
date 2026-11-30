@@ -264,24 +264,30 @@ def detalhe_fontes(c, infos) -> str:
     return "".join(corpo)
 
 
-def faixa_lojas(c) -> str:
+def faixa_lojas(c, tag="p") -> str:
     """Lojas em destaque logo abaixo do município (pedido de 26/11/2026: antes ficavam por último, despercebidas)."""
     if not c["_lojas"]:
         return ""
     lojas = "".join(f'<span class="loja">{esc(l)}</span>' for l in c["_lojas"])
-    return f'<p class="lojas"><span class="lojas-rot">{"Loja" if len(c["_lojas"]) == 1 else "Lojas"}</span>{lojas}</p>'
+    rotulo = "Loja" if len(c["_lojas"]) == 1 else "Lojas"
+    return f'<{tag} class="lojas"><span class="lojas-rot">{rotulo}</span>{lojas}</{tag}>'
+
+
+def links_alertas(c, meus) -> str:
+    """Pontos de atenção da CCT, como links: o clique leva ao alerta e destaca o que é desta CCT."""
+    if not meus:
+        return ""
+    itens = "".join(f'<li><span class="nv n-{a["nivel"]}"></span><a href="#{a["_ancora"]}" '
+                    f'data-de="{c["_ancora"]}" data-nome="{esc(c["nome"])}">{esc(a["titulo"])}</a></li>'
+                    for a in meus)
+    return f'<div class="f-alertas"><p class="f-rot">Pontos de atenção</p><ul>{itens}</ul></div>'
 
 
 def ficha(c, infos, meus, aditivos) -> str:
     com_pisos = next((i for i in infos if "pisos" in c["infos"][i]), None)
     blocos = "".join(bloco_info(i, c["infos"][i]) for i in infos if i != com_pisos)
     pisos = bloco_pisos(c, com_pisos, c["infos"][com_pisos]) if com_pisos else ""
-    alertas = ""
-    if meus:
-        itens = "".join(f'<li><span class="nv n-{a["nivel"]}"></span><a href="#{a["_ancora"]}" '
-                        f'data-de="{c["_ancora"]}" data-nome="{esc(c["nome"])}">{esc(a["titulo"])}</a></li>'
-                        for a in meus)
-        alertas = f'<div class="f-alertas"><p class="f-rot">Pontos de atenção</p><ul>{itens}</ul></div>'
+    alertas = links_alertas(c, meus)
     if aditivos:  # aditivos que valem junto com esta CCT (seção "Aditivos das CCTs")
         itens = "".join(f'<li><a href="#{d["_ancora"]}">{esc(d["nome"])} — {esc(d["complementar"].get("assunto", ""))}'
                         f'</a></li>' for d in aditivos)
@@ -366,31 +372,42 @@ def secao_resultado(dados, indice, principais, ccts, alertas_por_cct, aditivos_p
 </section>"""
 
 
-def secao_complementares(dados, comps, por_id) -> str:
+def secao_complementares(dados, comps, por_id, alertas_por_cct) -> str:
+    """Aditivos em linhas compactas que abrem ao clicar (pedido de 30/11/2026). Fechada, a linha diz o que o Cargos
+    precisa saber de relance: lojas, assunto, vigência, quais informações o aditivo afeta e se há ponto de atenção.
+    Aberta, mostra as mesmas peças da ficha: blocos por informação, pontos de atenção e "Ver detalhes e fontes"."""
     if not comps:
         return ""
+    ordem = [i["nome"] for i in dados["infos"]]
     itens = []
     for c in comps:
         k = c["complementar"]
-        pedidas = []
-        for inf, r in c.get("infos", {}).items():
-            if r.get("st") != "nao":
-                texto = "; ".join(r.get("pontos", []))
-                pedidas.append(f"{esc(inf)}: {esc(texto[:1].lower() + texto[1:])}")
-        linha_pedidas = ("<p class=pedidas><b>Informações solicitadas:</b> " + "; ".join(pedidas) + "</p>"
-                         if pedidas else "<p class=pedidas>Não dispõe sobre as informações solicitadas.</p>")
+        meus = alertas_por_cct.get(c["id"], [])
+        infos = [i for i in ordem if c.get("infos", {}).get(i, {}).get("st") in ("sim", "parcial")]
+        blocos = (f'<div class="f-grade">{"".join(bloco_info(i, c["infos"][i]) for i in infos)}</div>' if infos
+                  else '<p class="f-vazio">Não dispõe sobre as informações solicitadas.</p>')
+        etiquetas = "".join(f'<span class="ad-info" style="--c:{COR_INFO[i]}">{icone(c["infos"][i]["st"])}{esc(i)}'
+                            f'</span>' for i in infos) or '<span class="ad-sem">Sem informações solicitadas</span>'
+        aviso = (f'<span class="ad-alerta"><span class="nv n-{meus[0]["nivel"]}"></span>'
+                 f'{len(meus)} {"ponto" if len(meus) == 1 else "pontos"} de atenção</span>' if meus else "")
         if k.get("principal") in por_id:
             p = por_id[k["principal"]]
-            de = f'da CCT de <a href="#{p["_ancora"]}">{esc(p["nome"])}</a>'
+            de = f'Aditivo da CCT de <a href="#{p["_ancora"]}">{esc(p["nome"])}</a>'
         else:
             txt = k.get("principal_txt") or "CCT principal destas lojas não incluída nesta consulta."
             de = esc(txt[:1].upper() + txt[1:])
-        itens.append(f"""<article id="{c["_ancora"]}" data-busca="{c["_busca"]}" data-nome="{esc(c["nome"])}">
-  <p class="ad-de"><span class="chip-ad">Aditivo</span>{de}</p>
-  <h3>{esc(c["nome"])} <span>— {esc(k.get("assunto", ""))}</span></h3>
-  {faixa_lojas(c)}
-  <p class="doc">{esc(c["_doc"])} · {esc(vencimento(c))} · {link_pdf(c, None, "Abrir PDF")}</p>
-  <ul>{"".join(f"<li>{esc(p)}</li>" for p in k.get("pontos", []))}</ul>{linha_pedidas}</article>""")
+        resumo = "".join(f"<li>{esc(p)}</li>" for p in k.get("pontos", []))
+        itens.append(f"""<details class="ad" id="{c["_ancora"]}" data-busca="{c["_busca"]}" data-nome="{esc(c["nome"])}">
+<summary><span class="seta" aria-hidden="true">▸</span><span class="ad-linha">
+<span class="ad-topo"><span class="chip-ad">Aditivo</span><b class="ad-nome">{esc(c["nome"])}</b>
+<span class="ad-assunto">{esc(k.get("assunto", ""))}</span><span class="sit">{esc(vencimento(c))}</span></span>
+{faixa_lojas(c, "span")}<span class="ad-infos">{etiquetas}{aviso}</span></span></summary>
+<div class="ad-corpo">
+<p class="ad-de">{de} · {esc(c["_doc"])} · {link_pdf(c, None, "Abrir PDF")}</p>
+{f'<ul class="ad-resumo">{resumo}</ul>' if resumo else ""}{blocos}{links_alertas(c, meus)}
+<details class="f-det"><summary>Ver detalhes e fontes</summary><div class="f-det-corpo">{detalhe_fontes(c, infos)}</div></details>
+</div>
+</details>""")
     return f"""
 <section class="sec" id="aditivos">
   <p class="rotulo">Aditivos das CCTs</p>
@@ -609,14 +626,29 @@ ul{margin:0;padding-left:18px}
 /* aditivos (CCTs complementares) e como foi feito */
 .f-aditivos{margin-top:14px;font-size:13px}
 .f-aditivos ul{list-style:none;padding:0}
-.comps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
-.comps article{background:var(--card);border:1px solid var(--borda);border-top:4px solid var(--n-baixo);padding:14px 16px;font-size:13px;scroll-margin-top:12px}
-.ad-de{margin:0 0 6px;font-size:12.5px;color:var(--texto-2)}
-.chip-ad{display:inline-block;margin-right:8px;padding:2px 7px;font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--verde);border:1px solid var(--verde)}
-.comps h3 span{font-weight:400;color:var(--texto-2)}
-.comps .doc{margin:2px 0 8px;font-size:12px;color:var(--texto-2)}
-.comps ul{color:var(--texto-2)}
-.pedidas{margin:8px 0 0;color:var(--texto-2)}
+.comps{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-top:12px}
+.ad{background:var(--card);border:1px solid var(--borda);border-left:4px solid var(--n-baixo);scroll-margin-top:12px;min-width:0}
+.ad>summary{list-style:none;display:flex;gap:10px;align-items:flex-start;padding:11px 16px;cursor:pointer}
+.ad>summary::-webkit-details-marker{display:none}
+.ad>summary:hover{background:var(--card-2)}
+.ad .seta{color:var(--verde);font-size:13px;line-height:24px;transition:transform .15s}
+.ad[open]>summary .seta{transform:rotate(90deg)}
+.ad-linha{display:flex;flex-direction:column;gap:7px;flex:1;min-width:0}
+.ad-topo{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+.ad-nome{font-size:15.5px}
+.ad-linha .lojas{margin:0}  /* mesmas etiquetas de loja da ficha principal, numa linha própria */
+.ad-assunto{font-size:13px;color:var(--texto-2)}
+.ad-topo .sit{margin-left:auto;padding:4px 8px}
+.ad-infos{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.ad-info{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;padding:2px 9px;border:1px solid var(--borda);border-left:3px solid var(--c)}
+.ad-sem{font-size:12.5px;color:var(--texto-3)}
+.ad-alerta{font-size:12.5px;color:var(--texto-2)}
+.ad-corpo{padding:12px 16px 4px 40px;border-top:1px solid var(--borda)}
+.ad .f-grade{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+.ad .f-det{padding:0}
+.ad-de{margin:0 0 10px;font-size:12.5px;color:var(--texto-2)}
+.ad-resumo{margin:0 0 12px;padding-left:18px;font-size:13px}
+.chip-ad{display:inline-block;padding:2px 7px;font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--verde);border:1px solid var(--verde)}
 .passos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 .passo{background:var(--card);border:1px solid var(--borda);border-top:4px solid var(--n-baixo);padding:14px 16px}
 .passo.com-ia{border-top-color:var(--verde-vivo)}
@@ -701,6 +733,7 @@ function ir(id) {
   const el = document.getElementById(id);
   if (!el) return;
   if (el.classList.contains('oculto')) limparFiltros();  // a ficha estava escondida por um filtro
+  if (el.classList.contains('ad')) el.open = true;  // aditivo: a linha compacta abre ao chegar por um link
   el.scrollIntoView({behavior: 'smooth', block: 'start'});
 }
 // ponto de atenção clicado na ficha de uma CCT: vai até ele e destaca o que é daquela CCT
@@ -731,8 +764,8 @@ document.addEventListener('click', e => {
   ir(a.getAttribute('href').slice(1));
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') limparDestaque(); });
-document.getElementById('abrir').onclick = () => document.querySelectorAll('.f-det').forEach(d => d.open = true);
-document.getElementById('fechar').onclick = () => document.querySelectorAll('.f-det').forEach(d => d.open = false);
+document.getElementById('abrir').onclick = () => document.querySelectorAll('.f-det, .ad').forEach(d => d.open = true);
+document.getElementById('fechar').onclick = () => document.querySelectorAll('.f-det, .ad').forEach(d => d.open = false);
 """
 
 
@@ -758,7 +791,7 @@ def montar(dados, indice, hoje) -> str:
              + secao_foco(dados)
              + secao_legenda()
              + secao_resultado(dados, indice, principais, ccts, alertas_por_cct, aditivos_por_cct)
-             + secao_complementares(dados, comps, por_id)
+             + secao_complementares(dados, comps, por_id, alertas_por_cct)
              + secao_alertas(dados, por_id)
              + secao_sobre(dados))
     return f"""<!doctype html>
