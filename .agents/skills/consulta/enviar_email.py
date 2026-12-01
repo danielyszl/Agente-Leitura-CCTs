@@ -6,7 +6,9 @@ Envia o relatório da consulta (saida/consulta.html) por e-mail, com o mesmo env
     python .agents/skills/consulta/enviar_email.py --sem-novas  consulta diária sem CCT nova: aviso curto, sem anexo
                                                                 (confirma que o agente rodou)
 
-Não usa IA. O corpo é curto e aponta para o anexo: o relatório completo é o consulta.html.
+Não usa IA. O corpo responde, sem abrir o anexo: o que foi analisado (relação de arquivos com a situação),
+o que exige atenção (pontos de atenção de nível alto) e o que ficou de fora (CCTs não analisadas).
+O resto (pisos, reajustes, detalhes) fica no anexo, o consulta.html.
 Visual de e-mail dos agentes (diferente do dos robôs, que têm faixa verde cheia e "Olá / Att"):
 fundo branco com barra verde-clara no topo, quadrado verde e título em maiúsculas, cartão do anexo
 e rodapé "gerado automaticamente".
@@ -16,6 +18,9 @@ SenhaApp (senha de app do Gmail) e EmailDestinatario (vários separados por ; ou
 Os erros ficam anotados em Logs Permanentes\\log_email.txt, na mesma pasta.
 """
 import configparser
+import json
+import os
+import re
 import smtplib
 import sys
 from datetime import date, datetime
@@ -68,8 +73,105 @@ def plural(n: int, singular: str, plural_: str) -> str:
     return f"{n} {singular if n == 1 else plural_}"
 
 
-def montar_corpo(pedido: str, hoje, titulo_cartao: str, destaque: str, texto: str, resumo: str) -> str:
-    """Corpo curto no visual dos agentes. O cartão traz o anexo (ou o aviso de que não há CCT nova)."""
+# cor da situação de cada CCT na relação de arquivos (as mesmas do relatório)
+COR_SITUACAO = {"vigente": VERDE, "vencida": "#C0392B", "futura": "#4F7396", "sem_vigencia": CINZA}
+# títulos fixos da SKILL.md: o que não foi analisado aparece em bloco próprio, não entre os pontos de atenção
+TITULO_OUTRA_CATEGORIA = "ccts de outra categoria"
+TITULO_SEM_TEXTO = "cct sem texto"
+
+
+def cartao(titulo: str, destaque: str, texto: str) -> str:
+    """Cartão verde: o anexo (ou o aviso de que não há CCT nova)."""
+    return f"""<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td bgcolor="#EEF7F0" style="background-color: #EEF7F0; border: 1px solid #CFE6D5; border-left: 5px solid {VERDE}; padding: 16px 18px; {FONTE}">
+            <div style="{ROTULO} color: {VERDE};">{titulo}</div>
+            <div style="padding-top: 6px; {FONTE} font-size: 16px; font-weight: bold; color: #1A1A1A;">{destaque}</div>
+            <div style="padding-top: 6px; {FONTE} font-size: 14px; color: #333333;">{texto}</div>
+          </td>
+        </tr>
+      </table>"""
+
+
+def secao(titulo: str, linhas: list[str]) -> str:
+    """Bloco com rótulo em maiúsculas e uma linha por item (o Outlook só respeita espaço em tabelas)."""
+    return (f'<p style="margin: 22px 0 6px 0; {ROTULO}">{titulo}</p>'
+            f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">{"".join(linhas)}</table>')
+
+
+def linha(esquerda: str, direita: str = "", cor: str = "#555555") -> str:
+    return (f'<tr><td valign="top" style="padding: 6px 0; border-bottom: 1px solid #EEF1EE; {FONTE} font-size: 13px; '
+            f'color: #1A1A1A;">{esquerda}</td><td valign="top" align="right" style="padding: 6px 0 6px 14px; '
+            f'border-bottom: 1px solid #EEF1EE; {FONTE} font-size: 12px; color: {cor}; white-space: nowrap;">{direita}</td></tr>')
+
+
+def arquivos_de_fora(ccts) -> list[str]:
+    """Arquivos que a busca deixou de fora, pelo nome, do registro que o ferramentas.py grava a cada busca.
+    Só vale se o registro for desta consulta (as CCTs do relatório estão entre as que a busca achou);
+    senão devolve [] e o e-mail usa o resumo por categoria do resultado.json."""
+    caminho = r.PROJETO / "saida" / "ultima_busca.json"
+    if not caminho.exists():
+        return []
+    try:
+        busca = json.loads(caminho.read_text(encoding="utf-8"))
+    except ValueError:
+        return []
+    if not {c["id"] for c in ccts} <= set(busca.get("encontradas", [])):
+        return []
+    nome = lambda a: r.esc(os.path.splitext(a)[0])
+    linhas = [linha(f'{nome(x["arquivo"])}<br><span style="{FONTE} font-size: 12px; color: {CINZA};">'
+                    f'{r.esc(x["categoria"])}</span>', "outra categoria") for x in busca.get("fora_do_varejo", [])]
+    linhas += [linha(nome(a), "PDF sem texto") for a in busca.get("sem_texto", [])]
+    return linhas
+
+
+def blocos_consulta(dados, nome_anexo: str) -> tuple[str, int]:
+    """Corpo da consulta: relação de arquivos, pontos de atenção de nível alto, o que não foi analisado e o anexo.
+    Devolve o HTML e o número de pontos de atenção altos (vai no assunto)."""
+    ccts = dados["ccts"]
+    lojas = {l for c in ccts for l in c["_lojas"]}
+    n_arquivos = sum(len(c["_arquivos"]) for c in ccts)
+    totais = " · ".join([plural(len(ccts), "CCT analisada", "CCTs analisadas"), plural(len(lojas), "loja", "lojas"),
+                         plural(n_arquivos, "arquivo", "arquivos")])
+    if dados.get("diaria"):
+        totais += f" · {plural(dados['_fila'], 'CCT ficou', 'CCTs ficaram')} na fila para os próximos dias"
+
+    # um arquivo por linha, em ordem de loja, com a situação da CCT ao lado
+    def ordem(item):
+        loja = re.match(r"\d+", item[0])
+        return (int(loja.group(0)) if loja else 10 ** 9, item[0])
+    arquivos = sorted(((os.path.splitext(a)[0], c) for c in ccts for a in c["_arquivos"]), key=ordem)
+    relacao = [linha(r.esc(nome), r.esc(("aditivo · " if c["_complementar"] else "") + r.vencimento(c)),
+                     COR_SITUACAO.get(c["_situacao"], CINZA)) for nome, c in arquivos]
+
+    nome_de = {c["id"]: c["nome"] for c in ccts}
+    alertas = dados.get("alertas", [])
+    fora = [a for a in alertas if a["titulo"].lower().startswith((TITULO_OUTRA_CATEGORIA, TITULO_SEM_TEXTO))]
+    altos = [a for a in alertas if a["nivel"] == "alto" and a not in fora]
+    demais = sum(1 for a in alertas if a["nivel"] != "alto" and a not in fora)
+    linhas_altos = [linha(r.esc(", ".join(nome_de[i] for i in a.get("ccts", []) if i in nome_de) or "—")
+                          + f' · <b>{r.esc(a["titulo"])}</b>') for a in altos] or [linha("Nenhum.")]
+    if demais:
+        linhas_altos.append(linha(f'{plural(demais, "outro ponto de atenção", "outros pontos de atenção")} '
+                                  f'(nível médio ou baixo) no relatório anexo.'))
+    nao_analisadas = arquivos_de_fora(ccts)
+    titulo_fora = "ARQUIVOS NÃO ANALISADOS"
+    if not nao_analisadas:  # sem o registro da busca: o resumo por categoria do resultado.json
+        nao_analisadas = [linha(r.esc(p)) for a in fora for p in a.get("pontos", [])]
+        titulo_fora = "CCTS NÃO ANALISADAS"
+
+    html = (f'<p style="margin: 0; {FONTE} font-size: 13px; color: #555555;">{totais}</p>'
+            + secao(f"RELAÇÃO DE ARQUIVOS ANALISADOS ({len(arquivos)})", relacao)
+            + secao(f"PONTOS DE ATENÇÃO DE NÍVEL ALTO ({len(altos)})", linhas_altos)
+            + (secao(f"{titulo_fora} ({len(nao_analisadas)})", nao_analisadas) if nao_analisadas else "")
+            + '<div style="height: 22px; line-height: 22px; font-size: 0;">&nbsp;</div>'
+            + cartao("RELATÓRIO COMPLETO EM ANEXO", nome_anexo,
+                     "Abra o anexo no navegador para ver a ficha de cada CCT, com pisos, reajustes e fontes."))
+    return html, len(altos)
+
+
+def montar_corpo(pedido: str, hoje, conteudo: str) -> str:
+    """Corpo no visual dos agentes: cabeçalho, pedido e o conteúdo (blocos da consulta ou o aviso)."""
     # width="600" é a largura que o Outlook respeita; max-width deixa o celular encolher
     return f"""
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width: 600px; max-width: 100%; border: 1px solid #DDE3DE;">
@@ -95,17 +197,8 @@ def montar_corpo(pedido: str, hoje, titulo_cartao: str, destaque: str, texto: st
   <tr>
     <td style="padding: 22px 28px 24px 28px; {FONTE}">
       <p style="margin: 0 0 6px 0; {ROTULO}">PEDIDO</p>
-      <p style="margin: 0 0 18px 0; {FONTE} font-size: 16px; font-weight: bold; color: #1A1A1A;">{r.esc(pedido)}</p>
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-        <tr>
-          <td bgcolor="#EEF7F0" style="background-color: #EEF7F0; border: 1px solid #CFE6D5; border-left: 5px solid {VERDE}; padding: 16px 18px; {FONTE}">
-            <div style="{ROTULO} color: {VERDE};">{titulo_cartao}</div>
-            <div style="padding-top: 6px; {FONTE} font-size: 16px; font-weight: bold; color: #1A1A1A;">{destaque}</div>
-            <div style="padding-top: 6px; {FONTE} font-size: 14px; color: #333333;">{texto}</div>
-          </td>
-        </tr>
-      </table>
-      <p style="margin: 16px 0 0 0; {FONTE} font-size: 13px; color: #555555;">{resumo}</p>
+      <p style="margin: 0 0 8px 0; {FONTE} font-size: 16px; font-weight: bold; color: #1A1A1A;">{r.esc(pedido)}</p>
+      {conteudo}
     </td>
   </tr>
   <tr>
@@ -122,28 +215,27 @@ def enviar(previa: bool, sem_novas: bool):
         hoje = date.today()
         total = len(r.f._carregar_analisadas())
         nome_anexo = ""
-        assunto = f"Consulta de CCTs - {hoje:%d/%m/%Y} - nenhuma CCT nova"
-        corpo = montar_corpo("Consulta diária: CCTs novas", hoje, "NENHUMA CCT NOVA HOJE",
-                             "Não há CCT nova para analisar.",
-                             "O agente rodou normalmente e olha a pasta de novo no próximo dia.",
-                             plural(total, "CCT já analisada no total", "CCTs já analisadas no total"))
+        assunto = f"Consulta de CCTs · {hoje:%d/%m/%Y} · nenhuma CCT nova"
+        aviso = (cartao("NENHUMA CCT NOVA HOJE", "Não há CCT nova para analisar.",
+                        "O agente rodou normalmente e olha a pasta de novo no próximo dia.")
+                 + f'<p style="margin: 16px 0 0 0; {FONTE} font-size: 13px; color: #555555;">'
+                 f'{plural(total, "CCT já analisada no total", "CCTs já analisadas no total")}</p>')
+        corpo = montar_corpo("Consulta diária: CCTs novas", hoje, aviso)
     else:
         if not RELATORIO.exists() or RELATORIO.stat().st_mtime < RESULTADO.stat().st_mtime:
             raise ValueError("O consulta.html não existe ou é mais antigo que o resultado.json: "
                              "rode o relatorio.py antes.")
         dados, _indice, hoje = r.carregar(RESULTADO)
         nome_anexo = f"consulta_ccts_{hoje:%d-%m-%Y}.html"
-        assunto = f"Relatório Consulta de CCTs - {hoje:%d/%m/%Y}"
-        resumo = plural(len(dados["ccts"]), "CCT analisada", "CCTs analisadas")
-        if dados.get("diaria"):
-            resumo += f" · {plural(dados['_fila'], 'CCT ficou', 'CCTs ficaram')} na fila para os próximos dias"
-        corpo = montar_corpo(dados["pedido"], hoje, "RELATÓRIO EM ANEXO", nome_anexo,
-                             "Abra o anexo para ver o relatório completo no navegador, com a ficha de cada CCT.",
-                             resumo)
+        conteudo, altos = blocos_consulta(dados, nome_anexo)
+        # o assunto já diz, na caixa de entrada, se há algo de nível alto
+        assunto = (f"Consulta de CCTs · {hoje:%d/%m/%Y} · {plural(len(dados['ccts']), 'CCT', 'CCTs')}"
+                   + (f" · {plural(altos, 'ponto de atenção alto', 'pontos de atenção altos')}" if altos else ""))
+        corpo = montar_corpo(dados["pedido"], hoje, conteudo)
     if previa:
         destino = r.PROJETO / "saida" / "email_previa.html"
         destino.write_text(corpo, encoding="utf-8")
-        print(f"Prévia do e-mail salva em {destino} (nada foi enviado)")
+        print(f"Prévia do e-mail salva em {destino} (nada foi enviado)\nAssunto: {assunto}")
         return
     remetente, senha, destinatarios = carregar_config()
     msg = MIMEMultipart()  # corpo + anexo
