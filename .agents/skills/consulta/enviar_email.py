@@ -75,6 +75,7 @@ def plural(n: int, singular: str, plural_: str) -> str:
 
 # cor da situação de cada CCT na relação de arquivos (as mesmas do relatório)
 COR_SITUACAO = {"vigente": VERDE, "vencida": "#C0392B", "futura": "#4F7396", "sem_vigencia": CINZA}
+COR_VENCE_LOGO = "#9A6B00"  # vigente que vence em até DIAS_AVISO_VENCIMENTO dias (amarelo escuro, legível no branco)
 # títulos fixos da SKILL.md: o que não foi analisado aparece em bloco próprio, não entre os pontos de atenção
 TITULO_OUTRA_CATEGORIA = "ccts de outra categoria"
 TITULO_SEM_TEXTO = "cct sem texto"
@@ -141,8 +142,12 @@ def blocos_consulta(dados, nome_anexo: str) -> tuple[str, int]:
         loja = re.match(r"\d+", item[0])
         return (int(loja.group(0)) if loja else 10 ** 9, item[0])
     arquivos = sorted(((os.path.splitext(a)[0], c) for c in ccts for a in c["_arquivos"]), key=ordem)
-    relacao = [linha(r.esc(nome), r.esc(("aditivo · " if c["_complementar"] else "") + r.vencimento(c)),
-                     COR_SITUACAO.get(c["_situacao"], CINZA)) for nome, c in arquivos]
+    def cor(c):
+        return COR_VENCE_LOGO if c["_vence_logo"] else COR_SITUACAO.get(c["_situacao"], CINZA)
+    relacao = [linha(r.esc(nome), r.esc(("aditivo · " if c["_complementar"] else "") + r.vencimento(c)), cor(c))
+               for nome, c in arquivos]
+    # aviso: CCTs vigentes que vencem logo, com a data (pedido de 01/12/2026)
+    a_vencer = [linha(r.esc(nome), r.esc(r.vencimento(c)), COR_VENCE_LOGO) for nome, c in arquivos if c["_vence_logo"]]
 
     nome_de = {c["id"]: c["nome"] for c in ccts}
     alertas = dados.get("alertas", [])
@@ -162,6 +167,8 @@ def blocos_consulta(dados, nome_anexo: str) -> tuple[str, int]:
 
     html = (f'<p style="margin: 0; {FONTE} font-size: 13px; color: #555555;">{totais}</p>'
             + secao(f"RELAÇÃO DE ARQUIVOS ANALISADOS ({len(arquivos)})", relacao)
+            + (secao(f"CCTS QUE VENCEM EM ATÉ {r.DIAS_AVISO_VENCIMENTO} DIAS ({len(a_vencer)})", a_vencer)
+               if a_vencer else "")
             + secao(f"PONTOS DE ATENÇÃO DE NÍVEL ALTO ({len(altos)})", linhas_altos)
             + (secao(f"{titulo_fora} ({len(nao_analisadas)})", nao_analisadas) if nao_analisadas else "")
             + '<div style="height: 22px; line-height: 22px; font-size: 0;">&nbsp;</div>'

@@ -46,6 +46,7 @@ COR_INFO = {}  # nome da informação -> cor (preenchido em montar)
 # Números do resumo: (cor do número, fundo do cartão)
 KPI_COR = [("#1c5cab", "#EAF2FC"), ("#4a3aa7", "#EFEDFB"), ("#B8461C", "#FDEEE7"), ("#1C6D27", "#E9F6EC")]
 SITUACAO = {"vigente": "Vigente", "vencida": "Vencida", "futura": "Futura", "sem_vigencia": "Sem vigência"}
+DIAS_AVISO_VENCIMENTO = 60  # CCT vigente que vence em até tantos dias: etiqueta amarela e aviso no e-mail
 SIGLAS = {"MTE", "TST", "CLT", "REPIS", "DSR", "ME", "EPP", "PN", "CCT", "SINDECSAP", "INPC", "SC", "RS",
           "PR", "MS", "ATS"}
 
@@ -151,6 +152,8 @@ def carregar(caminho: Path):
             "_fim": fim,
             "_situacao": situacao,
             "_atraso": (hoje - date.fromisoformat(fim)).days if fim else None,
+            # vigente que vence logo: a etiqueta fica amarela e o e-mail avisa (pedido de 01/12/2026)
+            "_vence_logo": situacao == "vigente" and (date.fromisoformat(fim) - hoje).days <= DIAS_AVISO_VENCIMENTO,
             "_data_base": m.get("data_base") or "",
             "_sindicatos": f._sindicatos(c["id"]),
             "_ancora": ancora,
@@ -182,6 +185,10 @@ def vencimento(c) -> str:
         return f"início em {br(c['_ini'])}"
     if c["_atraso"] > 0:
         return f"vencida em {br(c['_fim'])} · há {c['_atraso']} dias"
+    if c["_vence_logo"]:  # a data vem primeiro; os dias só complementam
+        faltam = -c["_atraso"]
+        return f"vigente até {br(c['_fim'])} · " + ("vence hoje" if faltam == 0 else
+                                                     f"vence em {faltam} {'dia' if faltam == 1 else 'dias'}")
     return f"vigente até {br(c['_fim'])}"
 
 
@@ -295,7 +302,7 @@ def ficha(c, infos, meus, aditivos) -> str:
                         f'</a></li>' for d in aditivos)
         alertas += f'<div class="f-aditivos"><p class="f-rot">Aditivos desta CCT</p><ul>{itens}</ul></div>'
     situacoes = ",".join(c["infos"][i]["st"] for i in infos)  # usado pelos filtros
-    return f"""<article class="ficha s-{c["_situacao"]}" id="{c["_ancora"]}" data-busca="{c["_busca"]}" data-st="{situacoes}">
+    return f"""<article class="ficha s-{c["_situacao"]}{" a-vencer" if c["_vence_logo"] else ""}" id="{c["_ancora"]}" data-busca="{c["_busca"]}" data-st="{situacoes}">
 <header class="f-cab"><div><h3>{esc(c["nome"])}</h3><p class="doc">{esc(c["_doc"])}</p>{faixa_lojas(c)}</div>
 <span class="sit">{esc(vencimento(c))}</span></header>
 <dl class="f-dados">{sindicatos(c)}
@@ -399,7 +406,7 @@ def secao_complementares(dados, comps, por_id, alertas_por_cct) -> str:
             txt = k.get("principal_txt") or "CCT principal destas lojas não incluída nesta consulta."
             de = esc(txt[:1].upper() + txt[1:])
         resumo = "".join(f"<li>{esc(p)}</li>" for p in k.get("pontos", []))
-        itens.append(f"""<details class="ad s-{c["_situacao"]}" id="{c["_ancora"]}" data-busca="{c["_busca"]}" data-nome="{esc(c["nome"])}">
+        itens.append(f"""<details class="ad s-{c["_situacao"]}{" a-vencer" if c["_vence_logo"] else ""}" id="{c["_ancora"]}" data-busca="{c["_busca"]}" data-nome="{esc(c["nome"])}">
 <summary><span class="seta" aria-hidden="true">▸</span><span class="ad-linha">
 <span class="ad-topo"><span class="chip-ad">Aditivo</span><b class="ad-nome">{esc(c["nome"])}</b>
 <span class="ad-assunto">{esc(k.get("assunto", ""))}</span><span class="sit">{esc(vencimento(c))}</span></span>
@@ -570,6 +577,7 @@ ul{margin:0;padding-left:18px}
 .loja{font-size:15px;font-weight:700;color:var(--verde);background:var(--t-sim);border:1px solid var(--verde-vivo);padding:1px 10px;font-variant-numeric:tabular-nums}
 .sit{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:6px 10px;background:var(--t-sim);color:var(--verde);white-space:nowrap}
 .ficha.s-vencida>.f-cab .sit,.ad.s-vencida>summary .sit{background:var(--t-alto);color:var(--n-alto)}
+.ficha.a-vencer>.f-cab .sit,.ad.a-vencer>summary .sit{background:var(--t-parcial);color:#7A5B00}
 .ficha.s-futura>.f-cab .sit,.ad.s-futura>summary .sit{background:var(--t-baixo);color:var(--n-baixo)}
 .s-sem_vigencia .sit{background:var(--t-nao);color:var(--texto-2)}
 .f-dados{display:grid;grid-template-columns:3fr 3fr 2fr;gap:2px;margin:0 18px}
