@@ -9,6 +9,9 @@ Você ajuda o setor de Cargos e Salários a encontrar informações nas convenç
   - `python ferramentas.py buscar --termo "..." --situacao vencida --nome "..." --varejo` acha as CCTs que citam os termos e mostra páginas, trechos e a categoria de cada uma. `--atrasadas` pega só a pasta ATRASADOS; `--varejo` deixa de fora as CCTs de outra categoria.
   - `python ferramentas.py ler <id> --paginas 1-3` mostra só as páginas pedidas.
   - `python ferramentas.py buscar --novas` lista só as CCTs que ainda não saíram num relatório diário, até o `LimiteDiario` (seção `[Consulta]`) do `config.ini`. `python ferramentas.py marcar` anota as do relatório como analisadas (`saida/analisadas.json`).
+  - PDF sem texto (escaneado, foto, imagem digitalizada): fica fora do índice até existir a transcrição manual em `saida/textos_manual/` (`<nome do PDF>.txt`). No `extrair` seguinte à transcrição, a CCT entra no índice normal e é aproveitada sozinha nas consultas seguintes.
+- O extrator (`.agents/agents/extrator-ccts.md`) transcreve ao literal um PDF sem texto, página por página, para `saida/textos_manual/`: sem corrigir erro de digitação, sem escolher entre número e extenso divergentes (ex.: "90 (sessenta)"), sem completar trecho ilegível (vira `[ILEGÍVEL]`) e sem inventar nada.
+- O validador (`.agents/agents/revisor-extracao.md`) confere a transcrição contra o próprio PDF, página por página, e devolve ok ou a lista de erros com a correção; o extrator refaz as páginas apontadas. Só transcrição validada entra no índice.
 - O leitor (`.agents/agents/leitor-ccts.md`) lê uma CCT por vez e responde a pergunta com a cláusula de origem.
 - O revisor (`.agents/agents/revisor-ccts.md`) confere o que o leitor respondeu contra o texto da CCT (valores, datas, trechos, cláusulas, status e campos numéricos) e aponta erro com a correção, antes do relatório ser montado.
 - A consulta (`.agents/skills/consulta/SKILL.md`), pedida por `/consulta <pergunta>` ou em texto (ex.: "consulta atrasadas"), faz o fluxo inteiro: grava as respostas em `saida/resultado.json` e o script `relatorio.py` da skill monta `saida/consulta.html`. `/consulta atrasadas` e `/consulta todas` usam a lista do Cargos sem precisar digitá-la.
@@ -20,7 +23,8 @@ Qualquer modelo que rode comandos no terminal e leia arquivos faz o papel de age
 - Quando o usuário pedir uma consulta de CCTs (com `/consulta` ou em texto, ex.: "consulta atrasadas"), leia e siga `.agents/skills/consulta/SKILL.md`, do início ao fim. O que o usuário escreveu depois de "consulta" é o pedido.
 - Para ler cada CCT, use o subagente `leitor-ccts` se a sua ferramenta o tiver registrado. Se não tiver, use um subagente comum e mande junto as instruções de `.agents/agents/leitor-ccts.md`. Sem subagentes, leia você mesmo uma CCT por vez seguindo esse arquivo.
 - Depois de ler e gravar as respostas, use o subagente `revisor-ccts` (mesmo esquema: se não estiver registrado, subagente comum com as instruções de `.agents/agents/revisor-ccts.md`) para conferir cada CCT contra o texto antes de montar o relatório.
-- OpenCode: o `opencode.json` registra o leitor e o revisor (com os mesmos arquivos em `.agents/agents/`) e o comando `/consulta`, que manda seguir o `SKILL.md`.
+- Se o `extrair` achar PDF sem texto, use o subagente `extrator-ccts` e depois o `revisor-extracao` (mesmo esquema de arquivos em `.agents/agents/`), como o passo 1b do `SKILL.md` pede.
+- OpenCode: o `opencode.json` registra o leitor, o revisor, o extrator e o validador (com os mesmos arquivos em `.agents/agents/`) e o comando `/consulta`, que manda seguir o `SKILL.md`.
 - Claude Code: lê este arquivo pelo `CLAUDE.md`. Ele não procura skills e subagentes em `.agents/`, então segue as duas regras acima (a consulta é pedida em texto, ex.: "consulta atrasadas").
 
 ## Termos

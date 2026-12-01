@@ -125,6 +125,7 @@ def carregar(caminho: Path):
         m = indice["ccts"][c["id"]]
         arquivos = sorted(arquivos_por_id.get(c["id"], []))
         registro = f._registro(c["id"])
+        mr = f._mr(c["id"])
         tipo = frase(m["tipo"])
         anos = re.search(r"\d{4}/\d{4}", tipo)
         curto = f"CCT {anos.group(0)}" if anos and "convenção" in tipo.lower() else tipo
@@ -144,7 +145,8 @@ def carregar(caminho: Path):
             "_registro": registro,
             "_uf": registro[:2] if registro else "?",
             "_tipo": tipo,
-            "_doc": f"{curto} · registro {registro}" if registro else curto,
+            "_doc": (f"{curto} · registro {registro}" if registro
+                     else f"{curto} · solicitação {mr} (sem registro no texto)" if mr else curto),
             "_ini": ini,
             "_fim": fim,
             "_situacao": situacao,
@@ -397,7 +399,7 @@ def secao_complementares(dados, comps, por_id, alertas_por_cct) -> str:
             txt = k.get("principal_txt") or "CCT principal destas lojas não incluída nesta consulta."
             de = esc(txt[:1].upper() + txt[1:])
         resumo = "".join(f"<li>{esc(p)}</li>" for p in k.get("pontos", []))
-        itens.append(f"""<details class="ad" id="{c["_ancora"]}" data-busca="{c["_busca"]}" data-nome="{esc(c["nome"])}">
+        itens.append(f"""<details class="ad s-{c["_situacao"]}" id="{c["_ancora"]}" data-busca="{c["_busca"]}" data-nome="{esc(c["nome"])}">
 <summary><span class="seta" aria-hidden="true">▸</span><span class="ad-linha">
 <span class="ad-topo"><span class="chip-ad">Aditivo</span><b class="ad-nome">{esc(c["nome"])}</b>
 <span class="ad-assunto">{esc(k.get("assunto", ""))}</span><span class="sit">{esc(vencimento(c))}</span></span>
@@ -567,8 +569,8 @@ ul{margin:0;padding-left:18px}
 .lojas-rot{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--texto-2);margin-right:2px}
 .loja{font-size:15px;font-weight:700;color:var(--verde);background:var(--t-sim);border:1px solid var(--verde-vivo);padding:1px 10px;font-variant-numeric:tabular-nums}
 .sit{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:6px 10px;background:var(--t-sim);color:var(--verde);white-space:nowrap}
-.s-vencida .sit{background:var(--t-alto);color:var(--n-alto)}
-.s-futura .sit{background:var(--t-baixo);color:var(--n-baixo)}
+.ficha.s-vencida>.f-cab .sit,.ad.s-vencida>summary .sit{background:var(--t-alto);color:var(--n-alto)}
+.ficha.s-futura>.f-cab .sit,.ad.s-futura>summary .sit{background:var(--t-baixo);color:var(--n-baixo)}
 .s-sem_vigencia .sit{background:var(--t-nao);color:var(--texto-2)}
 .f-dados{display:grid;grid-template-columns:3fr 3fr 2fr;gap:2px;margin:0 18px}
 .f-dados div{background:var(--fundo);padding:8px 12px;min-width:0}

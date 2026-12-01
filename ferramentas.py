@@ -9,6 +9,9 @@ Comandos (rodar na pasta do projeto):
     python ferramentas.py extrair
         Lê os PDFs da pasta do config.ini (PastaCCTs) e guarda o texto em saida/textos/.
         Arquivos que não mudaram desde a última vez não são lidos de novo.
+        PDF sem texto (escaneado, foto): usa a transcrição manual de saida/textos_manual/
+        (<nome do PDF>.txt, feita ao literal pelo extrator-ccts), e a CCT entra normal
+        na busca e na leitura como as demais.
 
     python ferramentas.py buscar --termo "auxilio creche" --termo "creche" --situacao vencida
         Lista as CCTs que citam algum dos termos, com as páginas e um trecho.
@@ -54,6 +57,8 @@ import pypdfium2 as pdfium  # ~30x mais rápido que o pdfplumber para extrair te
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 PASTA_TEXTOS = os.path.join(AQUI, "saida", "textos")
+# transcrições manuais do extrator-ccts, para PDF sem texto (escaneado): <nome do PDF>.txt
+PASTA_TEXTOS_MANUAL = os.path.join(AQUI, "saida", "textos_manual")
 INDICE = os.path.join(AQUI, "saida", "indice.json")
 ANALISADAS = os.path.join(AQUI, "saida", "analisadas.json")  # CCTs que já saíram num relatório diário
 # o Robô Mediador move para Downloads\ATRASADOS as CCTs das lojas cuja data-base já passou
@@ -77,6 +82,11 @@ RE_CLAUSULA = re.compile(r"^[ \t]*(CL[ÁA]USULA[ \t]+[A-ZÀ-Ú \t]{2,60}?)[ \t]+
 RE_CONTROLE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]")
 # Topo da 1ª página: "NÚMERO DE REGISTRO NO MTE: RS005053/2025" (é como a CCT é achada no Mediador)
 RE_REGISTRO = re.compile(r"REGISTRO NO MTE:\s*([A-Z]{2}\d{6}/\d{4})")
+# "NÚMERO DA SOLICITAÇÃO: MR045356/2025": o número da CCT no Mediador. Identifica a CCT que ainda não tem
+# registro no MTE no texto, e marca onde começam as partes quando o PDF abre com um recibo de protocolo.
+RE_MR_PROPRIO = re.compile(r"N[ÚU]MERO DA SOLICITA[ÇC][ÃA]O:\s*(MR\d{6}/\d{4})", re.I)
+# Tipo do documento; o PDF pode começar por um recibo de protocolo do SEI antes da CCT
+RE_TIPO = re.compile(r"^[ \t]*((?:CONVEN[ÇC][ÃA]O COLETIVA|TERMO ADITIVO|ACORDO COLETIVO)[^\n]*)", re.I | re.M)
 # Partes da CCT no cabeçalho: "SINDICATO ..., CNPJ n. 91.695.288/0001-11, neste ato representado(a) por ...;"
 # O nome do representante (pessoa física) fica de fora: só nome do sindicato e CNPJ.
 RE_PARTE = re.compile(r"([^;]+?),\s*CNPJ\s*n\.?\s*([\d.\s/-]+?),\s*neste\s+ato", re.S)
@@ -171,15 +181,27 @@ def _registro(cct_id: str) -> str:
     return m.group(1) if m else ""
 
 
+def _mr(cct_id: str) -> str:
+    """Número da solicitação no Mediador (ex.: MR045356/2025), do cabeçalho da CCT; '' se não houver."""
+    with open(_caminho_texto(cct_id), encoding="utf-8") as f:
+        m = RE_MR_PROPRIO.search(f.read(8000))
+    return m.group(1) if m else ""
+
+
 def _sindicatos(cct_id: str) -> dict:
     """{'laboral': [(nome, cnpj)], 'patronal': [...]} lidos do cabeçalho do Mediador.
     Se não der para separar os lados, devolve {'partes': [...]}; se não achar o cabeçalho, {}."""
     with open(_caminho_texto(cct_id), encoding="utf-8") as f:
         topo = f.read(8000)
     inicio, fim = topo.find("mediador/."), topo.find("celebram")
+    if inicio >= 0:
+        inicio += len("mediador/.")
+    else:  # PDF que começa por recibo de protocolo do SEI: as partes vêm logo depois do número da solicitação
+        m = RE_MR_PROPRIO.search(topo)
+        inicio = m.end() if m else -1
     if inicio < 0 or fim < inicio:
         return {}
-    bloco = topo[inicio + len("mediador/."):fim]
+    bloco = topo[inicio:fim]
     # termos aditivos vinculados aparecem antes das partes: não são sindicatos
     bloco = re.sub(r"^.*(TERMOS? ADITIVO|Processo n|Registro n).*$", "", bloco, flags=re.M | re.I)
     partes = []
@@ -265,9 +287,23 @@ def _ler_pdf(caminho: str) -> tuple[list[str], str]:
         return [], f"{type(e).__name__}: {e}"
 
 
+def _ler_manual(nome_pdf: str) -> list[str]:
+    """Transcrição manual do extrator-ccts: saida/textos_manual/<nome do PDF>.txt,
+    com a marca === PÁGINA n === antes de cada página. Devolve as páginas, ou [] se não houver."""
+    caminho = os.path.join(PASTA_TEXTOS_MANUAL, os.path.splitext(nome_pdf)[0] + ".txt")
+    if not os.path.exists(caminho):
+        return []
+    with open(caminho, encoding="utf-8-sig") as f:
+        texto_manual = f.read().replace("\r\n", "\n").replace("\r", "\n")
+    partes = RE_PAGINA.split(texto_manual)
+    paginas = [RE_CONTROLE.sub("", t).strip() for t in partes[2::2]]
+    return paginas if any(paginas) else []
+
+
 def _dados_cct(paginas: list[str]) -> dict:
     inicio = re.sub(r"\s+", " ", " ".join(paginas)[:20000])  # a vigência fica sempre no começo
-    tipo = next((l.strip() for l in paginas[0].splitlines() if l.strip()), "") if paginas else ""
+    m = RE_TIPO.search("\n".join(paginas[:2]))
+    tipo = m.group(1).strip() if m else next((l.strip() for l in paginas[0].splitlines() if l.strip()), "") if paginas else ""
     m = RE_VIGENCIA.search(inicio)
     return {
         "paginas": len(paginas),
@@ -301,7 +337,11 @@ def extrair(args) -> int:
             st = os.stat(caminho)
             antigo = indice["arquivos"].get(caminho)
             if antigo and (antigo["mtime"], antigo["tamanho"]) == (st.st_mtime, st.st_size):
-                atuais[caminho] = antigo  # não mudou: aproveita a leitura anterior
+                # ganhou transcrição manual desde a última leitura: processa de novo
+                if antigo.get("erro", "").startswith("sem texto") and _ler_manual(nome):
+                    para_ler.append((caminho, st))
+                else:
+                    atuais[caminho] = antigo  # não mudou: aproveita a leitura anterior
             else:
                 para_ler.append((caminho, st))
 
@@ -314,12 +354,18 @@ def extrair(args) -> int:
         lidos = [_ler_pdf(c) for c in caminhos]
 
     os.makedirs(PASTA_TEXTOS, exist_ok=True)
+    via_manual = []  # PDFs escaneados que entraram pela transcrição manual do extrator-ccts
     for (caminho, st), (paginas, erro) in zip(para_ler, lidos):
         item = {"arquivo": os.path.basename(caminho), "id": "", "mtime": st.st_mtime,
                 "tamanho": st.st_size, "erro": erro}
         texto = "\n".join(paginas)
         if not erro and len(texto.strip()) < 200:
             item["erro"] = "sem texto (provável PDF escaneado)"
+        if item["erro"].startswith("sem texto"):
+            manual = _ler_manual(item["arquivo"])
+            if manual:  # transcrição ao literal no lugar do texto que o PDF não tem
+                paginas, texto, item["erro"] = manual, "\n".join(manual), ""
+                via_manual.append(item["arquivo"])
         if not item["erro"]:
             # Mesmo texto = mesma CCT: várias lojas usam a mesma e ela é guardada uma vez só
             cct_id = hashlib.sha1(texto.encode("utf-8")).hexdigest()[:10]
@@ -328,7 +374,7 @@ def extrair(args) -> int:
                 with open(_caminho_texto(cct_id), "w", encoding="utf-8") as f:
                     for n, t in enumerate(paginas, start=1):
                         f.write(f"=== PÁGINA {n} ===\n{t.strip()}\n")
-                indice["ccts"][cct_id] = _dados_cct(paginas)
+            indice["ccts"][cct_id] = _dados_cct(paginas)  # recalcula a cada leitura: pega melhorias do cabeçalho
         atuais[caminho] = item
 
     # CCTs que nenhum arquivo usa mais (arquivo apagado ou trocado) saem do índice
@@ -348,6 +394,9 @@ def extrair(args) -> int:
           f"-> {len(indice['ccts'])} CCTs diferentes")
     if sem_texto:
         print(f"Atenção: {len(sem_texto)} arquivo(s) sem texto, fora da busca: {'; '.join(sem_texto[:10])}")
+    if via_manual:
+        print(f"{len(via_manual)} arquivo(s) usaram transcrição manual (saida/textos_manual/): "
+              f"{'; '.join(via_manual[:10])}")
     return 0
 
 

@@ -55,8 +55,7 @@
        "funcao": "Comissionista (salário misto ou só comissões)",
        "valor": "R$ 2.070,00,00",
        "valor_num": 2070.0,
-       "desde": "01/10/2025",
-       "nota": "No texto, “,00” aparece repetido; o extenso confirma R$ 2.070,00"
+       "desde": "01/10/2025"
       },
       {
        "funcao": "Salário fixo",
@@ -377,16 +376,6 @@
    "pontos": [
     "Nova Andradina, reajuste: “7% (nove e meio por cento)”. O número e o extenso divergem, e o texto não permite identificar qual valor prevalece.",
     "Nova Andradina, feriado sem folga: “R$ 130,00 (cento e cinquenta reais)”. O número e o extenso divergem, e o texto não permite identificar qual valor prevalece."
-   ]
-  },
-  {
-   "nivel": "baixo",
-   "titulo": "Erro de digitação no piso",
-   "ccts": [
-    "821cb168c4"
-   ],
-   "pontos": [
-    "Novo Hamburgo: o piso do comissionista está escrito “R$ 2.070,00,00”, com “,00” repetido. O extenso (“dois mil e setenta reais”) confirma R$ 2.070,00."
    ]
   },
   {

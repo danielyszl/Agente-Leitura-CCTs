@@ -24,8 +24,9 @@ Não rode nenhum outro comando. Não altere nem apague nenhum arquivo.
 2. **Trechos e cláusulas:** cada `trecho` consta no texto com as mesmas palavras (diferença só de corte de linha não conta). A cláusula citada existe, com o rótulo e o título como estão no texto, e a página confere com o `--sumario`.
 3. **Status:** `sim` só quando o texto traz a informação completa; `parcial` quando falta um valor, um percentual ou um dos anos; `nao` quando a CCT não trata do assunto. Redobre a atenção no que ficou `nao`: o título da cláusula nem sempre é o óbvio (piso pode estar em "SALÁRIO MÍNIMO PROFISSIONAL"; reajuste, em "CORREÇÃO SALARIAL").
 4. **Completude:** a leitura deixou de trazer valor, condição, exceção ou tabela que está no texto? (ex.: segunda etapa de piso, regra para admitidos depois da data-base, limite do adicional, outro percentual por porte).
-5. **Nada de fora:** nenhum item cita CLT, outra lei, jurisprudência ou costume — o que não está na CCT não entra.
-6. **Riscos que ficaram para trás:** número e extenso com valores diferentes que a leitura não registrou (devem vir entre aspas, com o `st` em `parcial`); CCT de outra categoria. Não registre como risco: erro de digitação que o próprio texto esclarece (o valor é um só) e anexo citado sem conteúdo no arquivo.
+5. **Etapas pela data:** cada etapa, parcela ou reajuste escalonado está identificado pela data ("a partir de dd/mm/aaaa"), e não por ordinal (ex.: "1ª etapa", "2ª etapa", "2ª parcela", "terceiro reajuste")? Ordinal sem a data é erro.
+6. **Nada de fora:** nenhum item cita CLT, outra lei, jurisprudência ou costume — o que não está na CCT não entra.
+7. **Riscos que ficaram para trás:** número e extenso com valores diferentes que a leitura não registrou (devem vir entre aspas, com o `st` em `parcial`); CCT de outra categoria. Não registre como risco: erro de digitação que o próprio texto esclarece (o valor é um só) e anexo citado sem conteúdo no arquivo.
 
 ## Regras
 - Conclua erro só com o texto na mão: cite a cláusula e a página do achado.

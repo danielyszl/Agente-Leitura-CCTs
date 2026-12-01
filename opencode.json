@@ -23,6 +23,28 @@
         "edit": "deny",
         "bash": { "*": "deny", "python ferramentas.py *": "allow", "python3 ferramentas.py *": "allow" }
       }
+    },
+    "extrator-ccts": {
+      "description": "Transcreve ao literal um PDF de CCT sem texto (escaneado, foto ou imagem digitalizada), página por página, para saida/textos_manual/, sem corrigir, escolher entre valores divergentes ou inventar. Use quando o ferramentas.py extrair avisar arquivo \"sem texto (provável PDF escaneado)\" ou quando uma transcrição precisar ser refeita.",
+      "mode": "subagent",
+      "prompt": "{file:./.agents/agents/extrator-ccts.md}",
+      "permission": {
+        "edit": { "*": "deny", "saida/textos_manual/**": "allow", "*saida/textos_manual/*": "allow" },
+        "bash": "deny",
+        "read": { "*AgenteLeituraCCTs*": "deny", "*config.ini*": "deny" },
+        "external_directory": { "*": "allow", "*AgenteLeituraCCTs*": "deny" }
+      }
+    },
+    "revisor-extracao": {
+      "description": "Confere a transcrição manual de um PDF de CCT contra o próprio PDF, página por página, e devolve ok ou a lista de erros com a correção. Use logo depois do extrator-ccts, antes de rodar o ferramentas.py extrair.",
+      "mode": "subagent",
+      "prompt": "{file:./.agents/agents/revisor-extracao.md}",
+      "permission": {
+        "edit": "deny",
+        "bash": "deny",
+        "read": { "*AgenteLeituraCCTs*": "deny", "*config.ini*": "deny" },
+        "external_directory": { "*": "allow", "*AgenteLeituraCCTs*": "deny" }
+      }
     }
   },
   "command": {
