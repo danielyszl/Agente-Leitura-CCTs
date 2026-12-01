@@ -34,7 +34,7 @@ Rode todos os comandos no terminal, a partir da pasta do projeto (onde está o `
 
 7. Grave as respostas em `saida/resultado.json`, no formato de `modelo.json` (nesta pasta), e rode `python .agents/skills/consulta/relatorio.py`. Ele monta `saida/consulta.html` (substitui a consulta anterior) com o visual do Robô Mediador. Se o script apontar um erro no JSON, corrija e rode de novo. Depois responda no chat com: o pedido, quantas CCTs e arquivos foram analisados e um resumo do que foi encontrado.
 
-8. Só se o pedido mandar enviar por e-mail (ex.: tarefa agendada), rode `python .agents/skills/consulta/enviar_email.py` depois do relatório. Ele manda um resumo no corpo e o `consulta.html` em anexo. Se aparecer "E-mail NÃO enviado", diga o motivo no chat.
+8. Só se o pedido mandar enviar por e-mail (ex.: tarefa agendada), rode `python .agents/skills/consulta/enviar_email.py` depois do relatório. Ele manda um resumo no corpo e o `consulta.html` em anexo. O corpo lista pelo nome os arquivos que ficaram de fora, a partir da última busca: se você rodou outro `buscar` depois do passo 3, rode de novo a busca do passo 3 antes do e-mail. Se aparecer "E-mail NÃO enviado", diga o motivo no chat.
 
 ## Consulta diária
 Consulta fixa do setor de Cargos e Salários, para rodar todo dia numa tarefa agendada, sem ninguém acompanhando. Não faça perguntas.

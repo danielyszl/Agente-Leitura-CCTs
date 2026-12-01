@@ -61,6 +61,8 @@ PASTA_TEXTOS = os.path.join(AQUI, "saida", "textos")
 PASTA_TEXTOS_MANUAL = os.path.join(AQUI, "saida", "textos_manual")
 INDICE = os.path.join(AQUI, "saida", "indice.json")
 ANALISADAS = os.path.join(AQUI, "saida", "analisadas.json")  # CCTs que já saíram num relatório diário
+# o que a última busca deixou de fora (outra categoria, PDF sem texto), arquivo por arquivo: o e-mail lista pelo nome
+ULTIMA_BUSCA = os.path.join(AQUI, "saida", "ultima_busca.json")
 # o Robô Mediador move para Downloads\ATRASADOS as CCTs das lojas cuja data-base já passou
 # (coluna H da planilha de acompanhamento): a loja está atrasada, a CCT pode estar vigente
 PASTA_ATRASADOS = "ATRASADOS"
@@ -494,6 +496,19 @@ def buscar(args) -> int:
     sem_texto = [a["arquivo"] for a in indice["arquivos"].values() if a["erro"]]
     if sem_texto:
         print(f"\nAtenção: {len(sem_texto)} arquivo(s) sem texto não entram na busca: {'; '.join(sem_texto[:10])}")
+
+    # registro desta busca, sem IA: arquivos que ficaram de fora, com o motivo (o PDF sem texto não tem CCT,
+    # então só os filtros de nome e de pasta ATRASADOS valem para ele)
+    registro = {
+        "encontradas": [a[0] for a in achados],
+        "fora_do_varejo": sorted(({"arquivo": arq, "categoria": cat} for _, arqs, cat in fora_do_varejo for arq in arqs),
+                                 key=lambda x: x["arquivo"]),
+        "sem_texto": sorted(a["arquivo"] for c, a in indice["arquivos"].items()
+                            if a["erro"] and filtro_nome in _normal(a["arquivo"])
+                            and (not args.atrasadas or _em_atrasados(c))),
+    }
+    with open(ULTIMA_BUSCA, "w", encoding="utf-8") as f:
+        json.dump(registro, f, ensure_ascii=False, indent=1)
     return 0
 
 
