@@ -85,7 +85,7 @@
     },
     "Reajustes": {
      "st": "sim",
-     "curta": "6,10% em 01/10/2025 · teto R$ 8.290,28",
+     "curta": "Teto R$ 8.290,28",
      "dados": {
       "etapas": [
        {
@@ -167,7 +167,7 @@
     },
     "Quebra de caixa": {
      "st": "sim",
-     "curta": "15% do salário · 12% para admitidos desde 01/01/2003",
+     "curta": "Sobre o salário efetivamente recebido",
      "dados": {
       "regras": [
        {
@@ -192,7 +192,19 @@
     },
     "Horas extras": {
      "st": "sim",
-     "curta": "50% nas 2 primeiras · 70% nas seguintes",
+     "curta": "Conferência de caixa e cursos fora do horário contam como extra",
+     "dados": {
+      "adicionais": [
+       {
+        "percentual": 50.0,
+        "quando": "nas 2 primeiras"
+       },
+       {
+        "percentual": 70.0,
+        "quando": "nas seguintes"
+       }
+      ]
+     },
      "pontos": [
       "50% nas 2 primeiras horas e 70% nas seguintes",
       "Conferência de caixa depois da jornada e cursos fora do horário contam como extra"
@@ -334,7 +346,7 @@
     },
     "Quebra de caixa": {
      "st": "sim",
-     "curta": "10% sobre o piso da categoria",
+     "curta": "Sobre o piso da categoria",
      "dados": {
       "regras": [
        {
@@ -353,7 +365,15 @@
     },
     "Horas extras": {
      "st": "sim",
-     "curta": "60% na semana · banco de horas só com acordo coletivo",
+     "curta": "Banco de horas só com acordo coletivo",
+     "dados": {
+      "adicionais": [
+       {
+        "percentual": 60.0,
+        "quando": "na jornada semanal"
+       }
+      ]
+     },
      "pontos": [
       "60% sobre a hora normal na jornada semanal",
       "Comissionista puro: só o adicional, sobre comissões + DSR",

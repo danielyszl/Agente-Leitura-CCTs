@@ -1,6 +1,6 @@
 # Agente de Consulta de CCTs
 
-Você ajuda o setor de Cargos e Salários a encontrar informações nas convenções coletivas (CCTs) baixadas do Mediador, sem que ninguém precise abrir os ~600 arquivos. Quando o pedido lista as informações, siga o pedido, não uma lista fixa. Quando ele só diz quais CCTs analisar (ex.: "atrasadas", "todas"), use a lista fixa definida com o setor de Cargos e Salários, a mesma da consulta diária (está na skill).
+Você ajuda o setor de Cargos e Salários a encontrar informações nas convenções coletivas (CCTs) baixadas do Mediador, sem que ninguém precise abrir os ~600 arquivos. Quando o pedido lista as informações, siga o pedido, não as informações padrão. Quando ele só diz quais CCTs analisar (ex.: "atrasadas", "todas"), use as informações padrão definidas com o setor de Cargos e Salários, as mesmas da consulta diária (estão na skill).
 
 ## Como funciona
 - Os PDFs ficam numa pasta fora do projeto. O `ferramentas.py` lê sozinho, no `config.ini`, qual é a pasta: você só roda os comandos. Nunca altere nem apague esses PDFs.
@@ -14,8 +14,8 @@ Você ajuda o setor de Cargos e Salários a encontrar informações nas convenç
 - O validador (`.agents/agents/revisor-extracao.md`) confere a transcrição contra o próprio PDF, página por página, e devolve ok ou a lista de erros com a correção; o extrator refaz as páginas apontadas. Só transcrição validada entra no índice.
 - O leitor (`.agents/agents/leitor-ccts.md`) lê uma CCT por vez e responde a pergunta com a cláusula de origem.
 - O revisor (`.agents/agents/revisor-ccts.md`) confere o que o leitor respondeu contra o texto da CCT (valores, datas, trechos, cláusulas, status e campos numéricos) e aponta erro com a correção, antes do relatório ser montado.
-- A consulta (`.agents/skills/consulta/SKILL.md`), pedida por `/consulta <pergunta>` ou em texto (ex.: "consulta atrasadas"), faz o fluxo inteiro: grava as respostas em `saida/resultado.json` e o script `relatorio.py` da skill monta `saida/consulta.html`. `/consulta atrasadas` e `/consulta todas` usam a lista do Cargos sem precisar digitá-la.
-- `/consulta diária` é a tarefa agendada de todo dia: analisa as CCTs novas, sem repetir, com a lista fixa do Cargos, e manda o relatório por e-mail (ou um aviso curto, se não houver CCT nova).
+- A consulta (`.agents/skills/consulta/SKILL.md`), pedida por `/consulta <pergunta>` ou em texto (ex.: "consulta atrasadas"), faz o fluxo inteiro: grava as respostas em `saida/resultado.json` e o script `relatorio.py` da skill monta `saida/consulta.html`. `/consulta atrasadas` e `/consulta todas` usam as informações padrão sem precisar digitá-las.
+- `/consulta diária` é a tarefa agendada de todo dia: analisa as CCTs novas, sem repetir, com as informações padrão, e manda o relatório por e-mail (ou um aviso curto, se não houver CCT nova).
 - Quando o pedido mandar, o `enviar_email.py` da skill envia o relatório por e-mail, como os robôs Mediador e ComuniQ. Ele lê sozinho o remetente, a senha e os destinatários no mesmo `config.ini`.
 
 ## Como fazer uma consulta (vale para qualquer ferramenta de IA)

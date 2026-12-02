@@ -8,7 +8,8 @@ Não usa IA: só organiza o que o agente já leu. O formato do JSON está em mod
 Documento (registro no MTE), vigência, sindicatos, arquivos e lojas vêm do ferramentas.py,
 por isso o relatório nunca mostra o código interno (id) das CCTs.
 Ordem (pedido do setor de Cargos e Salários): o foco da consulta no topo (pedido de 26/11/2026), depois o
-resultado por CCT, em fichas com todos os pisos; aditivos, pontos de atenção e explicações no fim.
+resultado por CCT, em fichas com todos os pisos, agrupados por data (pedido de 02/12/2026); aditivos, pontos de
+atenção e explicações no fim.
 Sem gráficos: a ficha já mostra os números (pedido de 19/11/2026).
 As CCTs complementares aparecem como aditivos da CCT principal das mesmas lojas (pedido de 26/11/2026).
 Quem lê é o setor de Cargos e Salários: não explicar termos da área, como aditivo ou data-base (pedido de 26/11/2026).
@@ -18,7 +19,7 @@ import json
 import re
 import sys
 import unicodedata
-from datetime import date
+from datetime import date, datetime
 from html import escape
 from pathlib import Path
 
@@ -35,7 +36,7 @@ NIVEL = {"alto": ("Alto", "requer solução antes do uso da informação"),
          "medio": ("Médio", "requer conferência no PDF antes do uso"),
          "baixo": ("Baixo", "informativo, sem impacto no resultado")}
 # Cores validadas para daltonismo sobre fundo branco (script validate_palette da skill de gráficos).
-# A ordem importa: cores parecidas nunca ficam lado a lado. As 9 cobrem a Lista do Cargos (pedido de 30/11/2026);
+# A ordem importa: cores parecidas nunca ficam lado a lado. As 9 cobrem as informações padrão (pedido de 30/11/2026);
 # as 4 últimas (marrom, verde-musgo, magenta, lilás) ficam longe também das cores de status e de alerta
 # (ΔE >= 15), para uma informação nunca parecer "Encontrado", "Parcial" ou alerta. Feriados era ciano, mas ficava
 # a ΔE 8 do azul dos pisos (30/11/2026). Toda cor vai ao lado do nome da informação.
@@ -59,6 +60,16 @@ def esc(t) -> str:
 
 def br(iso: str) -> str:
     return f"{iso[8:10]}/{iso[5:7]}/{iso[:4]}" if iso else "?"
+
+
+def data_br(t):
+    """'01/03/2026' -> date(2026, 3, 1); None se não for uma data real em dd/mm/aaaa."""
+    if not re.fullmatch(r"\d{2}/\d{2}/\d{4}", str(t or "")):
+        return None
+    try:
+        return datetime.strptime(t, "%d/%m/%Y").date()
+    except ValueError:
+        return None
 
 
 def numero(v: float, unidade: str) -> str:
@@ -146,8 +157,9 @@ def carregar(caminho: Path):
             "_registro": registro,
             "_uf": registro[:2] if registro else "?",
             "_tipo": tipo,
+            "_mr": mr,  # em destaque ao lado das lojas (pedido de 02/12/2026), por isso não se repete no _doc
             "_doc": (f"{curto} · registro {registro}" if registro
-                     else f"{curto} · solicitação {mr} (sem registro no texto)" if mr else curto),
+                     else f"{curto} · sem registro no texto" if mr else curto),
             "_ini": ini,
             "_fim": fim,
             "_situacao": situacao,
@@ -159,7 +171,7 @@ def carregar(caminho: Path):
             "_ancora": ancora,
             "_complementar": bool(c.get("complementar")),
         })
-        c["_busca"] = slug(" ".join([c["nome"], registro, c["_uf"], " ".join(arquivos), " ".join(c["_lojas"])]
+        c["_busca"] = slug(" ".join([c["nome"], registro, mr, c["_uf"], " ".join(arquivos), " ".join(c["_lojas"])]
                                     + [n for lado in c["_sindicatos"].values() for n, _ in lado]))
     if dados.get("diaria"):  # consulta diária: as mais recentes primeiro, como na fila
         dados["ccts"].sort(key=lambda c: (c["_ini"], c["nome"]), reverse=True)
@@ -170,6 +182,12 @@ def carregar(caminho: Path):
     else:
         dados["ccts"].sort(key=lambda c: (c["_fim"], c["nome"]))
     return dados, indice, hoje
+
+
+def fora_da_vigencia(desde, ini, fim) -> bool:
+    """Data de piso (dd/mm/aaaa) antes do início ou depois do fim da vigência (aaaa-mm-dd). Sem a vigência, não julga."""
+    d = data_br(desde)
+    return bool(d) and bool((ini and d < date.fromisoformat(ini)) or (fim and d > date.fromisoformat(fim)))
 
 
 def nome_grupo(dados) -> str:
@@ -210,26 +228,68 @@ def sindicatos(c) -> str:
 
 
 def bloco_pisos(c, inf, r) -> str:
-    """Tabela com todos os pisos da CCT, função por função."""
+    """Tabela com todos os pisos da CCT, agrupados por data (pedido de 02/12/2026): da data mais antiga para a mais
+    nova e, em cada data, as funções na ordem em que a CCT as lista. Data fora da vigência da CCT leva aviso."""
     cab = f'<p class="f-rot">{icone(r["st"])}{esc(inf)}</p>'
     if r["st"] == "nao" or not r.get("pisos"):
         texto = r.get("curta") or ROTULO[r["st"]]
         return f'<div class="f-pisos">{cab}<p class="f-vazio">{esc(texto)}</p></div>'
-    linhas = []
+    ordem, por_data = {}, {}
     for p in r["pisos"]:
-        nota = f'<span class="nota">⚠ {esc(p["nota"])}</span>' if p.get("nota") else ""
-        linhas.append(f'<tr><td>{esc(p["funcao"])}{nota}</td><td class="num">{esc(p["valor"])}</td>'
-                      f'<td>{esc(p.get("desde") or "—")}</td></tr>')
+        ordem.setdefault(p["funcao"], len(ordem))  # mesma ordem de funções em todas as datas
+        por_data.setdefault(p["desde"], []).append(p)
+    linhas = []
+    for desde in sorted(por_data, key=data_br):
+        aviso = ('<span class="nota">⚠ data fora da vigência da CCT</span>'
+                 if fora_da_vigencia(desde, c["_ini"], c["_fim"]) else "")
+        # rótulo escolhido pelo usuário em 02/12/2026, depois de testar "Pisos válidos a partir de" e "Desde"
+        linhas.append(f'<tr class="etapa"><th colspan="2" scope="colgroup">A partir de {esc(desde)}{aviso}</th></tr>')
+        for p in sorted(por_data[desde], key=lambda p: ordem[p["funcao"]]):
+            nota = f'<span class="nota">⚠ {esc(p["nota"])}</span>' if p.get("nota") else ""
+            linhas.append(f'<tr><td>{esc(p["funcao"])}{nota}</td><td class="num">{esc(p["valor"])}</td></tr>')
     linhas = "".join(linhas)
     return (f'<div class="f-pisos">{cab}<table class="pisos"><thead><tr><th>Função</th><th>Valor</th>'
-            f'<th>Desde</th></tr></thead><tbody>{linhas}</tbody></table></div>')
+            f'</tr></thead><tbody>{linhas}</tbody></table></div>')
+
+
+def destaques(inf, r) -> list:
+    """Percentuais em destaque além do ATS (pedido de 02/12/2026: o Cargos gostou do destaque do ATS e quer mais
+    percentuais assim). Cada item é (percentual, rótulo curto). Percentual null não entra: fica na curta."""
+    d = r.get("dados") if isinstance(r.get("dados"), dict) else {}
+
+    def ok(v):
+        return v is not None and _num(v)
+    if inf == "Reajustes":  # duas casas, como nas CCTs (4,00%)
+        return [(f"{e['percentual']:.2f}%".replace(".", ","), f"em {e.get('desde') or '?'}")
+                for e in d.get("etapas") or [] if ok(e.get("percentual"))]
+    if inf == "Quebra de caixa":  # com mais de uma regra, a condição diz qual é qual
+        regras = [g for g in d.get("regras") or [] if ok(g.get("percentual"))]
+        return [(numero(g["percentual"], "%"), g.get("condicao", "") if len(regras) > 1 else "") for g in regras]
+    if inf == "Horas extras":
+        return [(numero(a["percentual"], "%"), a.get("quando", ""))
+                for a in d.get("adicionais") or [] if ok(a.get("percentual"))]
+    if inf == "Jovem aprendiz" and d.get("regra") == "percentual_piso" and ok(d.get("percentual")):
+        return [(numero(d["percentual"], "%"), "do piso")]
+    return []
 
 
 def bloco_info(inf, r) -> str:
-    """Uma informação na grade da ficha. Com 'periodo' (ATS), o percentual aparece em destaque."""
+    """Uma informação na grade da ficha. O ATS (com 'periodo') tem o percentual em número grande, o destaque principal
+    do cartão. Os percentuais de destaques() viram blocos menores lado a lado, cada um com o seu rótulo: repetir o
+    número grande do ATS em cada linha pesava demais nas horas extras (02/12/2026)."""
+    pcts = destaques(inf, r) if r["st"] != "nao" else []
     if r["st"] != "nao" and isinstance(r.get("valor"), (int, float)) and r.get("periodo"):
         valor = (f'<p class="grande">{esc(numero(r["valor"], "%"))}<small>por {esc(r["periodo"])}</small></p>'
                  + (f'<p class="f-val">{esc(r["curta"])}</p>' if r.get("curta") else ""))
+    elif pcts:
+        curta = r.get("curta") or ""
+        if len(pcts) == 1 and not pcts[0][1] and curta:  # um percentual sem rótulo: a curta vira o rótulo do bloco
+            # em minúscula, como os outros rótulos ("10% sobre o salário profissional"), menos sigla ("INPC...")
+            rotulo = curta[:1].lower() + curta[1:] if curta[1:2].islower() else curta
+            pcts, curta = [(pcts[0][0], rotulo)], ""
+        blocos = "".join(f'<span class="pct"><b>{esc(n)}</b>{f"<small>{esc(t)}</small>" if t else ""}</span>'
+                         for n, t in pcts)
+        valor = f'<div class="pcts">{blocos}</div>' + (f'<p class="f-val">{esc(curta)}</p>' if curta else "")
     else:
         texto = r.get("curta") or ROTULO[r["st"]]
         if r["st"] == "nao" and r.get("curta"):
@@ -274,12 +334,17 @@ def detalhe_fontes(c, infos) -> str:
 
 
 def faixa_lojas(c, tag="p") -> str:
-    """Lojas em destaque logo abaixo do município (pedido de 26/11/2026: antes ficavam por último, despercebidas)."""
-    if not c["_lojas"]:
+    """Lojas e número MR em destaque logo abaixo do município (lojas: pedido de 26/11/2026, antes ficavam por último,
+    despercebidas; MR: pedido de 02/12/2026)."""
+    if not c["_lojas"] and not c["_mr"]:
         return ""
-    lojas = "".join(f'<span class="loja">{esc(l)}</span>' for l in c["_lojas"])
-    rotulo = "Loja" if len(c["_lojas"]) == 1 else "Lojas"
-    return f'<{tag} class="lojas"><span class="lojas-rot">{rotulo}</span>{lojas}</{tag}>'
+    lojas = ""
+    if c["_lojas"]:
+        rotulo = "Loja" if len(c["_lojas"]) == 1 else "Lojas"
+        lojas = f'<span class="lojas-rot">{rotulo}</span>' + "".join(f'<span class="loja">{esc(l)}</span>'
+                                                                    for l in c["_lojas"])
+    mr = f'<span class="mr" title="Número da solicitação no Mediador">{esc(c["_mr"])}</span>' if c["_mr"] else ""
+    return f'<{tag} class="lojas">{lojas}{mr}</{tag}>'
 
 
 def links_alertas(c, meus) -> str:
@@ -370,7 +435,7 @@ def secao_resultado(dados, indice, principais, ccts, alertas_por_cct, aditivos_p
   <div class="kpis">{caixas}</div>
   <div class="filtros">
     <input id="busca" class="busca" type="search" aria-label="Filtrar"
-      placeholder="Filtrar por cidade, loja (ex.: 044), sindicato ou registro">
+      placeholder="Filtrar por cidade, loja (ex.: 044), sindicato, registro ou MR">
     <label class="campo"><span>Situação</span><select id="f-st"><option value="">Todas</option>{op_st}</select></label>
     <label class="campo"><span>Informação</span><select id="f-info" disabled>
       <option value="">Todas</option>{op_info}</select></label>
@@ -575,6 +640,9 @@ ul{margin:0;padding-left:18px}
 .lojas{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 0}
 .lojas-rot{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--texto-2);margin-right:2px}
 .loja{font-size:15px;font-weight:700;color:var(--verde);background:var(--t-sim);border:1px solid var(--verde-vivo);padding:1px 10px;font-variant-numeric:tabular-nums}
+/* número MR: mesmo tamanho das lojas, em tom neutro para não parecer outra loja */
+.mr{font-size:15px;font-weight:700;color:var(--texto);background:var(--card);border:1px solid var(--borda-2);padding:1px 10px;margin-left:10px;font-variant-numeric:tabular-nums}
+.lojas .mr:first-child{margin-left:0}
 .sit{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:6px 10px;background:var(--t-sim);color:var(--verde);white-space:nowrap}
 .ficha.s-vencida>.f-cab .sit,.ad.s-vencida>summary .sit{background:var(--t-alto);color:var(--n-alto)}
 .ficha.a-vencer>.f-cab .sit,.ad.a-vencer>summary .sit{background:var(--t-parcial);color:#7A5B00}
@@ -594,10 +662,12 @@ ul{margin:0;padding-left:18px}
 .pisos th{text-align:left;font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--texto-2);padding:6px 12px;border-bottom:2px solid var(--borda-2);background:#EEF3EC}
 .pisos td{padding:7px 12px;border-bottom:1px solid var(--borda);vertical-align:top}
 .pisos td.num{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
-.pisos td:last-child{white-space:nowrap;color:var(--texto-2)}
 .pisos .nota{display:block;font-size:12px;color:#7A5B00}
+/* pisos agrupados por data: uma faixa por data, com um respiro entre as datas */
+.pisos tr.etapa th{padding:7px 12px;font-size:14px;letter-spacing:0;text-transform:none;color:var(--verde);background:var(--t-sim);border-bottom:1px solid var(--borda-2);font-variant-numeric:tabular-nums}
+.pisos tbody tr.etapa:not(:first-child) th{border-top:12px solid var(--card)}
+.pisos tr.etapa .nota{font-weight:600}
 .pisos.prop{width:auto;min-width:240px;margin-top:6px;font-size:12.5px}
-.pisos.prop td:last-child{color:var(--texto)}
 .f-vazio{margin:0;color:var(--texto-3)}
 .f-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;margin-top:14px}
 .f-grade:first-child{margin-top:0}
@@ -606,8 +676,16 @@ ul{margin:0;padding-left:18px}
 .f-info.nao{background:var(--t-nao);border-left-color:var(--st-nao)}
 .f-val{margin:0;font-size:13.5px}
 .f-info.nao .f-val{color:var(--texto-3)}
+/* ATS: o percentual é o destaque principal do cartão */
 .grande{margin:0 0 2px;font-size:30px;font-weight:700;line-height:1.1}
 .grande small{font-size:13px;font-weight:600;color:var(--texto-2);margin-left:6px}
+/* demais percentuais: lado a lado sobre a cor do cartão (fundo branco destoava, 02/12/2026), separados por um
+   fio vertical; número em cima e rótulo embaixo */
+.pcts{display:flex;margin:2px 0 8px}
+.pct{flex:1 1 0;min-width:0;display:flex;flex-direction:column;padding:0 12px;border-left:1px solid var(--borda-2)}
+.pct:first-child{padding-left:0;border-left:0}
+.pct b{font-size:22px;font-weight:700;line-height:1.15}
+.pct small{margin-top:2px;font-size:11.5px;line-height:1.3;color:var(--texto-2)}
 .f-alertas{margin-top:14px;font-size:13px}
 .f-alertas ul{list-style:none;padding:0}
 .f-det{border-top:1px solid var(--borda);padding:0 18px}
@@ -822,14 +900,14 @@ def _num(v) -> bool:
 
 
 def faltas_para_excel(inf, r) -> list:
-    """Campos que a planilha do Cargos vai usar (pedido de 26/11/2026): obrigatórios na Lista do Cargos.
+    """Campos que a planilha do Cargos vai usar (pedido de 26/11/2026): obrigatórios nas informações padrão.
     Dado que a CCT não traz é null ou lista vazia, nunca campo ausente; assim um esquecimento não passa calado."""
     d = r.get("dados") if isinstance(r.get("dados"), dict) else None
     if inf == "Pisos salariais":
         pisos = r.get("pisos") or []
-        if not pisos or any("valor_num" not in p or not _num(p["valor_num"]) or not p.get("desde") for p in pisos):
+        if not pisos or any("valor_num" not in p or not _num(p["valor_num"]) for p in pisos):
             return ["'pisos' precisa de ao menos um item, e cada piso de 'valor_num' (número, ou null se o texto "
-                    "não traz o valor) e 'desde'"]
+                    "não traz o valor)"]
     elif inf == "Reajustes":
         if d is None or not d.get("etapas") or "teto" not in d or not isinstance(d.get("proporcional"), list):
             return ["'dados' precisa de 'etapas' (ao menos uma), 'teto' (número ou null) e 'proporcional' "
@@ -858,12 +936,35 @@ def faltas_para_excel(inf, r) -> list:
                                                    or not g.get("base") for g in d["regras"]):
             return ["'dados' precisa de 'regras' (ao menos uma), cada uma com 'percentual' (número ou null) e "
                     "'base'"]
+    elif inf == "Horas extras":
+        if d is None or not isinstance(d.get("adicionais"), list) or any(
+                "percentual" not in a or not _num(a["percentual"]) or not a.get("quando") for a in d["adicionais"]):
+            return ["'dados' precisa de 'adicionais' (lista vazia se a CCT não traz percentual), cada um com "
+                    "'percentual' (número ou null) e 'quando'"]
     return []
 
 
-def conferir(dados, indice):
-    """Para cedo, com mensagem clara, se o JSON tiver algo que o relatório não sabe mostrar."""
-    erros = []
+def datas_dos_pisos(pisos, m):
+    """Datas dos pisos (pedido de 02/12/2026): o relatório agrupa os pisos por data, então cada 'desde' precisa ser
+    uma data real, sem a mesma função duas vezes na mesma data. Data fora da vigência da CCT não é erro (o texto pode
+    trazer assim), mas volta como aviso para o agente conferir na cláusula; a tabela de pisos também a marca."""
+    erros, fora, vistas = [], [], set()
+    for p in pisos:
+        if not data_br(p["desde"]):
+            erros.append(f"piso '{p['funcao']}': 'desde' deve ser uma data real, em dd/mm/aaaa (está '{p['desde']}')")
+        elif (p["funcao"], p["desde"]) in vistas:
+            erros.append(f"piso '{p['funcao']}' repetido em {p['desde']}: um item por função em cada data")
+        elif fora_da_vigencia(p["desde"], m["vigencia_inicio"], m["vigencia_fim"]) and p["desde"] not in fora:
+            fora.append(p["desde"])
+        vistas.add((p["funcao"], p["desde"]))
+    vigencia = f"{br(m['vigencia_inicio'])} a {br(m['vigencia_fim'])}"
+    return erros, [f"piso em {d}, fora da vigência da CCT ({vigencia})" for d in fora]
+
+
+def conferir(dados, indice) -> list:
+    """Para cedo, com mensagem clara, se o JSON tiver algo que o relatório não sabe mostrar.
+    Devolve os avisos: o que pode estar certo, mas o agente precisa confirmar no texto da CCT."""
+    erros, avisos = [], []
     nomes = [i["nome"] for i in dados.get("infos", [])]
     for c in dados.get("ccts", []):
         if c.get("id") not in indice["ccts"]:
@@ -876,10 +977,13 @@ def conferir(dados, indice):
             if not r or r.get("st") not in ROTULO:
                 erros.append(f"CCT '{c['nome']}': falta '{inf}' ou o status não é sim/parcial/nao")
                 continue
-            for p in r.get("pisos", []):
-                if not p.get("funcao") or not p.get("valor"):
-                    erros.append(f"CCT '{c['nome']}', {inf}: todo piso precisa de 'funcao' e 'valor'")
-                    break
+            pisos = r.get("pisos", [])
+            if any(not p.get("funcao") or not p.get("valor") or not p.get("desde") for p in pisos):
+                erros.append(f"CCT '{c['nome']}', {inf}: todo piso precisa de 'funcao', 'valor' e 'desde'")
+            elif pisos:
+                e, a = datas_dos_pisos(pisos, indice["ccts"][c["id"]])
+                erros += [f"CCT '{c['nome']}', {inf}: {x}" for x in e]
+                avisos += [f"CCT '{c['nome']}', {inf}: {x}" for x in a]
             if r["st"] != "nao":
                 erros += [f"CCT '{c['nome']}', {inf}: {e}" for e in faltas_para_excel(inf, r)]
     for a in dados.get("alertas", []):
@@ -890,6 +994,7 @@ def conferir(dados, indice):
                 erros.append(f"Ponto de atenção '{a.get('titulo')}': id '{cid}' não está entre as CCTs do JSON")
     if erros:
         sys.exit("Corrija o resultado.json:\n- " + "\n- ".join(erros))
+    return avisos
 
 
 def main():
@@ -897,13 +1002,15 @@ def main():
     sys.stderr.reconfigure(encoding="utf-8")
     caminho = Path(sys.argv[1]) if len(sys.argv) > 1 else PROJETO / "saida" / "resultado.json"
     bruto = json.loads(caminho.read_text(encoding="utf-8"))
-    conferir(bruto, f._carregar_indice())
+    avisos = conferir(bruto, f._carregar_indice())
     dados, indice, hoje = carregar(caminho)
     destino = Path(sys.argv[2]) if len(sys.argv) > 2 else PROJETO / "saida" / "consulta.html"
     destino.write_text(montar(dados, indice, hoje), encoding="utf-8")
     principais = sum(1 for c in dados["ccts"] if not c["_complementar"])
     print(f"Relatório salvo em {destino} ({principais} CCTs principais, "
           f"{len(dados['ccts']) - principais} aditivos, {len(dados.get('alertas', []))} pontos de atenção)")
+    if avisos:
+        print("Datas de piso a confirmar na cláusula (a tabela de pisos marca com ⚠):\n- " + "\n- ".join(avisos))
 
 
 if __name__ == "__main__":

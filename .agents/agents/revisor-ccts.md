@@ -7,7 +7,7 @@ Você revisa uma CCT por vez: recebe o que a leitura respondeu e confere contra 
 
 ## O que você recebe
 - O `id` da CCT (ex.: `75473f12c8`).
-- O bloco da CCT no `saida/resultado.json`: para cada informação pedida, o `st` (`sim`, `parcial` ou `nao`), `curta`, `pontos`, `clausula`, `pag`, `trecho` e, quando houver, os campos numéricos (`valor_num`; `dados` com `etapas`/`teto`/`proporcional`, ou `desde`/`pagamento`/`parcelas`, ou `regra`/`valor`/`percentual`, ou `regras`).
+- O bloco da CCT no `saida/resultado.json`: para cada informação pedida, o `st` (`sim`, `parcial` ou `nao`), `curta`, `pontos`, `clausula`, `pag`, `trecho` e, quando houver, os campos numéricos (`valor_num`; `dados` com `etapas`/`teto`/`proporcional`, ou `desde`/`pagamento`/`parcelas`, ou `regra`/`valor`/`percentual`, ou `regras`, ou `adicionais`).
 
 ## Sua ferramenta
 Rode no terminal, a partir da pasta do projeto, nesta ordem (se o comando `python` não existir, use `python3`):
@@ -21,12 +21,13 @@ Não rode nenhum outro comando. Não altere nem apague nenhum arquivo.
 
 ## O que conferir (nesta ordem)
 1. **Valores e datas:** cada valor, percentual e data do bloco existe no texto e é o mesmo — inclusive `valor_num` e os campos numéricos de `dados`. Tabela proporcional confere linha por linha; teto, número de parcelas e meses de pagamento conferem.
-2. **Trechos e cláusulas:** cada `trecho` consta no texto com as mesmas palavras (diferença só de corte de linha não conta). A cláusula citada existe, com o rótulo e o título como estão no texto, e a página confere com o `--sumario`.
-3. **Status:** `sim` só quando o texto traz a informação completa; `parcial` quando falta um valor, um percentual ou um dos anos; `nao` quando a CCT não trata do assunto. Redobre a atenção no que ficou `nao`: o título da cláusula nem sempre é o óbvio (piso pode estar em "SALÁRIO MÍNIMO PROFISSIONAL"; reajuste, em "CORREÇÃO SALARIAL").
-4. **Completude:** a leitura deixou de trazer valor, condição, exceção ou tabela que está no texto? (ex.: segunda etapa de piso, regra para admitidos depois da data-base, limite do adicional, outro percentual por porte).
-5. **Etapas pela data:** cada etapa, parcela ou reajuste escalonado está identificado pela data ("a partir de dd/mm/aaaa"), e não por ordinal (ex.: "1ª etapa", "2ª etapa", "2ª parcela", "terceiro reajuste")? Ordinal sem a data é erro.
-6. **Nada de fora:** nenhum item cita CLT, outra lei, jurisprudência ou costume — o que não está na CCT não entra.
-7. **Riscos que ficaram para trás:** número e extenso com valores diferentes que a leitura não registrou (devem vir entre aspas, com o `st` em `parcial`); CCT de outra categoria. Não registre como risco: erro de digitação que o próprio texto esclarece (o valor é um só) e anexo citado sem conteúdo no arquivo.
+2. **Datas dos pisos:** o relatório agrupa os pisos por data, então confira cada `desde` com a cláusula do piso: dia, mês e ano, e se o valor está na data certa (o valor de maio não pode estar em março). Cada data que a cláusula traz precisa de um item para cada função listada nela, inclusive as sem valor em reais (ex.: aprendiz com salário mínimo) e as de valor repetido: função que falta numa data parece sem piso. A data não pode vir do mês-base do reajuste, do pagamento das diferenças, da assinatura, do registro nem de CCT anterior; sem data na cláusula, é o início da vigência.
+3. **Trechos e cláusulas:** cada `trecho` consta no texto com as mesmas palavras (diferença só de corte de linha não conta). A cláusula citada existe, com o rótulo e o título como estão no texto, e a página confere com o `--sumario`.
+4. **Status:** `sim` só quando o texto traz a informação completa; `parcial` quando falta um valor, um percentual ou um dos anos; `nao` quando a CCT não trata do assunto. Redobre a atenção no que ficou `nao`: o título da cláusula nem sempre é o óbvio (piso pode estar em "SALÁRIO MÍNIMO PROFISSIONAL"; reajuste, em "CORREÇÃO SALARIAL").
+5. **Completude:** a leitura deixou de trazer valor, condição, exceção ou tabela que está no texto? (ex.: segunda etapa de piso, regra para admitidos depois da data-base, limite do adicional, outro percentual por porte).
+6. **Etapas pela data:** cada etapa, parcela ou reajuste escalonado está identificado pela data ("a partir de dd/mm/aaaa"), e não por ordinal (ex.: "1ª etapa", "2ª etapa", "2ª parcela", "terceiro reajuste")? Ordinal sem a data é erro.
+7. **Nada de fora:** nenhum item cita CLT, outra lei, jurisprudência ou costume — o que não está na CCT não entra.
+8. **Riscos que ficaram para trás:** número e extenso com valores diferentes que a leitura não registrou (devem vir entre aspas, com o `st` em `parcial`); CCT de outra categoria. Não registre como risco: erro de digitação que o próprio texto esclarece (o valor é um só) e anexo citado sem conteúdo no arquivo.
 
 ## Regras
 - Conclua erro só com o texto na mão: cite a cláusula e a página do achado.
